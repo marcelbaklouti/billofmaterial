@@ -1,38 +1,45 @@
-import type { PartShape } from "@/lib/assembly/layout"
 import { cn } from "@workspace/ui/lib/utils"
 
-import { PartIcon } from "./part-icon"
+import { PartIcon, type IconShape } from "./part-icon"
 
-const SHAPES: Array<{ shape: PartShape; name: string; meaning: string }> = [
+const SHAPES: Array<{ shape: IconShape; name: string; meaning: string }> = [
   {
-    shape: "gear",
-    name: "Gear",
-    meaning: "In your package.json. Brings 25 or more other packages.",
-  },
-  {
-    shape: "flange",
-    name: "Flange",
-    meaning: "In your package.json. Brings 8 to 24.",
-  },
-  {
-    shape: "ring",
-    name: "Bearing",
-    meaning: "In your package.json. Brings 2 to 7.",
+    shape: "shaft",
+    name: "Shaft",
+    meaning:
+      "Your project. It carries the packages from your package.json, production and development apart.",
   },
   {
     shape: "nut",
     name: "Nut",
-    meaning: "In your package.json. Brings one at most.",
+    meaning:
+      "From your package.json. Brings nothing along, so it has no holes.",
   },
   {
-    shape: "washer",
-    name: "Washer",
-    meaning: "Brought in by another package, and needs more itself.",
+    shape: "bearing",
+    name: "Bearing",
+    meaning: "From your package.json. Brings 1 to 7 packages.",
+  },
+  {
+    shape: "flange",
+    name: "Flange",
+    meaning: "From your package.json. Brings 8 to 24.",
+  },
+  {
+    shape: "gear",
+    name: "Gear",
+    meaning: "From your package.json. Brings 25 or more.",
   },
   {
     shape: "bolt",
     name: "Bolt",
-    meaning: "Brought in by another package. Needs nothing else.",
+    meaning:
+      "A package that came along. It sits in the part that brought it, one bolt for each hole.",
+  },
+  {
+    shape: "washer-bolt",
+    name: "Bolt with a washer",
+    meaning: "Came along as well, and needs further packages itself.",
   },
 ]
 
@@ -42,8 +49,8 @@ export function ShapeLegend({ compact = false }: { compact?: boolean }) {
       className={cn(
         "grid grid-cols-1",
         compact
-          ? "gap-x-6 gap-y-2 sm:grid-cols-2"
-          : "gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3",
+          ? "gap-x-6 gap-y-3 sm:grid-cols-2"
+          : "gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
       )}
     >
       {SHAPES.map(({ shape, name, meaning }) => (

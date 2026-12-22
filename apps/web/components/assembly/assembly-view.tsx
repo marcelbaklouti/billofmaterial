@@ -32,7 +32,7 @@ export interface AssemblyHandle {
 }
 
 export interface AssemblyFocus {
-  selection: string
+  selection: string | null
   related: Set<string>
   route: string[][]
 }
@@ -44,6 +44,7 @@ interface AssemblyViewProps {
   heat: Map<string, number> | null
   explode: number
   explodeSpeed?: number
+  spinning: boolean
   insets: Insets
   focus: AssemblyFocus | null
   balloons: Balloon[]
@@ -72,6 +73,7 @@ function readColors(element: HTMLElement): AssemblyColors {
       read("heat-critical"),
     ],
     haloStrength: Number(read("halo-strength")),
+    edgeStrength: Number(read("edge-strength")),
   }
 }
 
@@ -82,6 +84,7 @@ export function AssemblyView({
   heat,
   explode,
   explodeSpeed,
+  spinning,
   insets,
   focus,
   balloons,
@@ -123,6 +126,7 @@ export function AssemblyView({
             onFrame: () => {
               if (instance && balloonLayerRef.current) {
                 placeBalloons(instance, balloonLayerRef.current)
+                placeLabels(instance, balloonLayerRef.current)
               }
             },
           },
@@ -149,7 +153,10 @@ export function AssemblyView({
 
   useEffect(() => {
     if (renderer)
-      renderer.setAssembly(assembly ?? { parts: [], shafts: [] }, revealed)
+      renderer.setAssembly(
+        assembly ?? { parts: [], shafts: [], labels: [] },
+        revealed,
+      )
   }, [renderer, assembly, revealed])
 
   useEffect(() => {
@@ -159,6 +166,10 @@ export function AssemblyView({
   useEffect(() => {
     renderer?.setExplode(explode, { speed: explodeSpeed })
   }, [renderer, explode, explodeSpeed])
+
+  useEffect(() => {
+    renderer?.setSpinning(spinning)
+  }, [renderer, spinning])
 
   useEffect(() => {
     renderer?.setInsets(insets)
@@ -188,7 +199,10 @@ export function AssemblyView({
         ref={canvasRef}
         role="img"
         aria-label={label}
-        className="absolute inset-0 size-full touch-pan-y"
+        className={cn(
+          "absolute inset-0 size-full touch-pan-y transition-opacity duration-700",
+          renderer && assembly ? "opacity-100" : "opacity-0",
+        )}
       />
       {unsupported && (
         <p className="absolute right-6 bottom-6 max-w-xs text-sm text-graphite">
@@ -214,6 +228,15 @@ export function AssemblyView({
             </g>
           ))}
         </svg>
+        {assembly?.labels.map((entry) => (
+          <p
+            key={entry.text}
+            data-shaft-label
+            className="absolute top-0 left-0 rounded-[2px] bg-film/85 px-1.5 text-sm text-graphite opacity-0 max-md:hidden"
+          >
+            {entry.text}
+          </p>
+        ))}
         {balloons.map((balloon) => (
           <div
             key={balloon.id}
@@ -245,6 +268,18 @@ export function AssemblyView({
       )}
     </div>
   )
+}
+
+function placeLabels(renderer: AssemblyRenderer, layer: HTMLDivElement): void {
+  const points = renderer.projectLabels()
+  layer
+    .querySelectorAll<HTMLElement>("[data-shaft-label]")
+    .forEach((element, index) => {
+      const point = points[index]
+      if (!point) return
+      element.style.opacity = "1"
+      element.style.transform = `translate(${point.x.toFixed(1)}px, ${(point.y - 14).toFixed(1)}px) translate(-50%, -100%)`
+    })
 }
 
 interface PlacedBalloon {

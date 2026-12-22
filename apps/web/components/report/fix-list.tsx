@@ -115,7 +115,7 @@ function FixItem({
 
 export function CodeBlock({ text }: { text: string }) {
   return (
-    <div className="rounded-[3px] border border-ink/40 bg-sheet">
+    <div className="rounded-[3px] border border-rule bg-sheet">
       <pre className="p-4 font-mono text-sm leading-relaxed break-words whitespace-pre-wrap">
         <code>{text}</code>
       </pre>

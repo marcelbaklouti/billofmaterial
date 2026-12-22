@@ -17,7 +17,7 @@ export function EvidencePanel({ report }: { report: SBOMReport }) {
         These checks collect evidence for the listed controls. They support an
         audit but do not replace one, and they are not a certification.
       </p>
-      <ul className="mt-6 border-t border-ink">
+      <ul className="mt-6 border-t border-edge">
         {report.evidence.map((check) => {
           const status = STATUS[check.status]
           const Icon = status.icon
@@ -53,7 +53,7 @@ export function EvidencePanel({ report }: { report: SBOMReport }) {
             These packages are part of the project, but could not be fully
             identified. The exports declare them as incomplete.
           </p>
-          <ul className="mt-4 border-t border-ink">
+          <ul className="mt-4 border-t border-edge">
             {report.knownUnknowns.map((entry) => (
               <li
                 key={`${entry.name}@${entry.version}`}

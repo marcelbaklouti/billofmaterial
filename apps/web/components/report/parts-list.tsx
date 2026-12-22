@@ -126,7 +126,7 @@ export function PartsList({
     }))
 
   const fieldClass =
-    "mt-1 block h-11 rounded-[3px] border border-ink/45 bg-sheet px-3"
+    "mt-1 block h-11 rounded-[3px] border border-edge bg-sheet px-3"
   return (
     <div>
       <div className="flex flex-wrap items-end gap-4">
@@ -193,7 +193,7 @@ export function PartsList({
       {rows.length > 0 && (
         <table className="w-full border-collapse text-left">
           <thead>
-            <tr className="border-y border-ink">
+            <tr className="border-y border-edge">
               {COLUMNS.map((column) => (
                 <th
                   key={column.key}
@@ -266,7 +266,7 @@ export function PartsList({
         </table>
       )}
       {rows.length === 0 && (
-        <p className="border-y border-ink py-6">
+        <p className="border-y border-edge py-6">
           No package matches these filters. Clear the search or set both menus
           back to show everything.
         </p>

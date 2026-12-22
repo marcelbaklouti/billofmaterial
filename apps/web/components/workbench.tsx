@@ -31,7 +31,13 @@ import {
   fetchRepository,
   parseRepository,
 } from "@/lib/github"
-import { heatValue, LENSES, riskStep, type LensName } from "@/lib/lenses"
+import {
+  heatValue,
+  LENSES,
+  riskStep,
+  type HeatStep,
+  type LensName,
+} from "@/lib/lenses"
 import { useAnalysis, type SourceLoader } from "@/lib/use-analysis"
 
 import {
@@ -59,9 +65,9 @@ const BALLOON_LIMIT = 6
 const PATH_LIMIT = 4
 const WIDE_LAYOUT = "(min-width: 64rem)"
 
-const LANDING_INSETS: Insets = { top: 60, right: 40, bottom: 60, left: 560 }
+const LANDING_INSETS: Insets = { top: 40, right: 30, bottom: 40, left: 550 }
 const RUNNING_INSETS: Insets = { top: 60, right: 40, bottom: 60, left: 520 }
-const REPORT_INSETS: Insets = { top: 90, right: 440, bottom: 120, left: 50 }
+const REPORT_INSETS: Insets = { top: 120, right: 440, bottom: 160, left: 40 }
 const NARROW_INSETS: Insets = { top: 24, right: 20, bottom: 24, left: 20 }
 
 type ReportTab = "fixes" | "parts" | "licenses" | "evidence" | "export"
@@ -73,6 +79,7 @@ export function Workbench({ children }: { children: ReactNode }) {
   const [example, setExample] = useState<SBOMReport | null>(null)
   const [explode, setExplode] = useState(0)
   const [lensName, setLensName] = useState<LensName>("risk")
+  const [filter, setFilter] = useState<HeatStep | null>(null)
   const [selection, setSelection] = useState<string | null>(null)
   const [tab, setTab] = useState<ReportTab>("fixes")
   const [legendOpen, setLegendOpen] = useState(false)
@@ -92,6 +99,7 @@ export function Workbench({ children }: { children: ReactNode }) {
   const begin = useCallback(
     (load: SourceLoader, label: string, repository?: string) => {
       setSelection(null)
+      setFilter(null)
       setLensName("risk")
       setTab("fixes")
       setExplode(0.18)
@@ -162,6 +170,13 @@ export function Workbench({ children }: { children: ReactNode }) {
         : null,
     [shownReport, lens],
   )
+  const counts = useMemo(() => {
+    const result = [0, 0, 0, 0, 0]
+    for (const component of report?.components ?? []) {
+      result[lens.heatOf(component)]! += 1
+    }
+    return result
+  }, [report, lens])
   const componentById = useMemo(
     () =>
       new Map<string, Component>(
@@ -190,8 +205,18 @@ export function Workbench({ children }: { children: ReactNode }) {
             related: new Set([...paths.flat(), ...selected.dependencies]),
             route: paths,
           }
-        : null,
-    [selected, paths],
+        : report && filter !== null
+          ? {
+              selection: null,
+              related: new Set(
+                report.components
+                  .filter((component) => lens.heatOf(component) === filter)
+                  .map((component) => component.id),
+              ),
+              route: [],
+            }
+          : null,
+    [selected, paths, report, filter, lens],
   )
   const balloons = useMemo<Balloon[]>(() => {
     if (!shownReport) return NO_BALLOONS
@@ -206,7 +231,7 @@ export function Workbench({ children }: { children: ReactNode }) {
         .flatMap((id) => componentById.get(id) ?? [])
         .map(toBalloon)
     }
-    if (explode < 0.6) return NO_BALLOONS
+    if (explode < 0.6 || filter !== null) return NO_BALLOONS
     const byId = new Map(
       shownReport.components.map((entry) => [entry.id, entry]),
     )
@@ -214,7 +239,7 @@ export function Workbench({ children }: { children: ReactNode }) {
       .flatMap((step) => byId.get(step.componentId) ?? [])
       .slice(0, isWide ? BALLOON_LIMIT : BALLOON_LIMIT / 2)
       .map(toBalloon)
-  }, [shownReport, selected, paths, componentById, explode, isWide])
+  }, [shownReport, selected, paths, componentById, explode, filter, isWide])
 
   const select = useCallback(
     (id: string | null) => {
@@ -253,6 +278,7 @@ export function Workbench({ children }: { children: ReactNode }) {
 
   const goHome = () => {
     setSelection(null)
+    setFilter(null)
     setLegendOpen(false)
     setLensName("risk")
     setExplode(1)
@@ -277,6 +303,7 @@ export function Workbench({ children }: { children: ReactNode }) {
       heat={heat}
       explode={explode}
       explodeSpeed={report ? 7 : 1.9}
+      spinning={!report}
       insets={insets}
       focus={focus}
       balloons={balloons}
@@ -343,7 +370,7 @@ export function Workbench({ children }: { children: ReactNode }) {
                     }}
                   />
                 ) : (
-                  <div className="rounded-[3px] border border-ink/55 bg-sheet p-5">
+                  <div className="rounded-[3px] border border-edge bg-sheet p-5">
                     <h2 className="text-2xl">
                       {formatCount(state.privateCount, "package")} from a
                       private registry
@@ -378,7 +405,7 @@ export function Workbench({ children }: { children: ReactNode }) {
 
           {report && (
             <>
-              <div className="pointer-events-none relative z-10 px-5 pt-2 pb-2 md:px-8">
+              <div className="pointer-events-none relative z-10 px-5 pt-6 pb-2 md:px-8">
                 <h1 className="max-w-4xl text-5xl tracking-tight md:text-6xl">
                   {describeOutcome(report)}
                 </h1>
@@ -396,7 +423,7 @@ export function Workbench({ children }: { children: ReactNode }) {
                   </button>
                 </p>
                 {legendOpen && (
-                  <div className="pointer-events-auto mt-3 max-w-2xl rounded-[3px] border border-ink/50 bg-sheet p-4">
+                  <div className="pointer-events-auto mt-3 max-w-2xl rounded-[3px] border border-rule bg-sheet p-4">
                     <ShapeLegend compact />
                   </div>
                 )}
@@ -406,14 +433,23 @@ export function Workbench({ children }: { children: ReactNode }) {
                   explode={explode}
                   lens={lens}
                   onExplode={setExplode}
-                  onLens={setLensName}
+                  counts={counts}
+                  filter={filter}
+                  onFilter={(step) => {
+                    setFilter(step)
+                    setSelection(null)
+                  }}
+                  onLens={(name) => {
+                    setLensName(name)
+                    setFilter(null)
+                  }}
                   onZoom={(factor) =>
                     assemblyHandle.current?.changeZoom(factor)
                   }
                   onReset={() => assemblyHandle.current?.resetView()}
                 />
               </div>
-              <div className="relative z-10 order-4 mx-5 rounded-[3px] border border-ink/50 bg-sheet md:mx-8 lg:absolute lg:top-2 lg:right-8 lg:order-none lg:mx-0 lg:flex lg:max-h-[calc(100%-1.5rem)] lg:w-96 lg:flex-col lg:overflow-hidden">
+              <div className="relative z-10 order-4 mx-5 rounded-[3px] border border-rule bg-sheet md:mx-8 lg:absolute lg:top-6 lg:right-8 lg:order-none lg:mx-0 lg:flex lg:max-h-[calc(100%-3rem)] lg:w-96 lg:flex-col lg:overflow-hidden">
                 {selected ? (
                   <PartInspector
                     key={selected.id}

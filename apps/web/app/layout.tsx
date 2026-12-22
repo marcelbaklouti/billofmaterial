@@ -70,7 +70,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   colorScheme: "dark light",
-  themeColor: "#14303a",
+  themeColor: "#050505",
 }
 
 const structuredData = {

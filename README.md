@@ -1,3 +1,5 @@
+<img src="./apps/web/public/logo.svg" alt="" width="96">
+
 # Bill of Material
 
 Take a Node.js project apart: see every package inside it, which ones are a
@@ -15,8 +17,9 @@ risk, and the exact commands that fix them.
   `yarn.lock` (classic and Berry) and `bun.lock`. Without a lockfile it resolves
   the versions a fresh install would get.
 - **Shows it as a machine.** The web app draws the project as an exploded 3D
-  view. Packages from your `package.json` sit on shafts, everything they bring
-  along is bolted onto them, and risky packages glow.
+  view. Your project is the shaft, the packages from your `package.json` are gears,
+  flanges, bearings and nuts on it, and every package they bring along is a bolt
+  in its own hole. Color shows the risk.
 - **Works out the fixes.** Simulates upgrades against the npm registry, checks
   the result against the vulnerability database and suggests the smallest change
   that works. Overrides are only used where no release brings the fix.

@@ -4,7 +4,7 @@ const LINK = "font-medium underline underline-offset-4"
 
 export function SiteFooter() {
   return (
-    <footer className="flex flex-wrap gap-x-8 gap-y-2 border-t border-ink/50 px-5 py-6 md:px-8">
+    <footer className="flex flex-wrap gap-x-8 gap-y-2 border-t border-rule px-5 py-6 md:px-8">
       <p>
         Bill of Material {TOOL_VERSION}, by{" "}
         <a

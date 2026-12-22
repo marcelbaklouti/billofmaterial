@@ -85,7 +85,7 @@ export function ExportPanel({ report }: { report: SBOMReport }) {
   }
 
   return (
-    <ul className="border-t border-ink">
+    <ul className="border-t border-edge">
       {FORMATS.map((format) => (
         <li
           key={format.name}

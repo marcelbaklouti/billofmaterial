@@ -51,12 +51,9 @@ export function TitleBlock({
   ]
   return (
     <div>
-      <dl className="grid grid-cols-2 border-t border-l border-ink/60 bg-sheet md:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+      <dl className="grid grid-cols-2 border-t border-l border-rule bg-sheet md:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
         {cells.map(([label, value]) => (
-          <div
-            key={label}
-            className="border-r border-b border-ink/60 px-3 py-2"
-          >
+          <div key={label} className="border-r border-b border-rule px-3 py-2">
             <dt className="text-sm text-graphite">{label}</dt>
             <dd className="font-medium break-words">{value}</dd>
           </div>

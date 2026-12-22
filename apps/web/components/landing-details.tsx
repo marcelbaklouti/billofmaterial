@@ -17,9 +17,9 @@ export function LandingDetails() {
       <section>
         <h2 className="text-4xl md:text-5xl">How to read the drawing</h2>
         <p className="mt-3 max-w-prose text-lg">
-          Every part is a package. The shafts hold the ones in your
-          package.json, and everything those bring along is bolted onto them.
-          The hotter a part glows, the riskier the package.
+          Think of your project as a machine. Everything you installed sits on a
+          shaft, and everything that came along with it is bolted on: one hole,
+          one bolt, one package. Color shows how much attention a package needs.
         </p>
         <div className="mt-8">
           <ShapeLegend />
@@ -57,7 +57,7 @@ export function LandingDetails() {
             The same analysis runs on the command line. It exits with code 2
             when a package reaches the risk level you set.
           </p>
-          <pre className="mt-3 overflow-x-auto rounded-[3px] border border-ink/40 bg-sheet p-4 font-mono text-sm">
+          <pre className="mt-3 overflow-x-auto rounded-[3px] border border-rule bg-sheet p-4 font-mono text-sm">
             <code>npx @billofmaterial/cli generate --fail-on high</code>
           </pre>
         </Topic>

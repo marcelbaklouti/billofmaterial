@@ -15,20 +15,27 @@ import {
   WebGLRenderer,
 } from "three"
 
-import { createHaloGeometry, createPartGeometry } from "./geometry"
 import {
-  PART_SHAPES,
-  type Assembly,
-  type AssemblyPart,
-  type AssemblyShaft,
-  type PartShape,
-  type Point,
+  createHaloGeometry,
+  createLeaderGeometry,
+  createPartGeometry,
+  createShaftGeometry,
+  type PartGeometry,
+} from "./geometry"
+import type {
+  Assembly,
+  AssemblyLabel,
+  AssemblyPart,
+  AssemblyShaft,
+  Point,
 } from "./layout"
 import {
   edgeFragmentShader,
   edgeVertexShader,
   haloFragmentShader,
   haloVertexShader,
+  leaderFragmentShader,
+  leaderVertexShader,
   routeFragmentShader,
   routeVertexShader,
   shaftFragmentShader,
@@ -45,6 +52,7 @@ export interface AssemblyColors {
   metalShade: string
   heat: [string, string, string, string]
   haloStrength: number
+  edgeStrength: number
 }
 
 export interface Insets {
@@ -65,8 +73,8 @@ export interface AssemblyCallbacks {
   onFrame: () => void
 }
 
-interface PartState {
-  part: AssemblyPart
+interface PartState<Part = AssemblyPart | null> {
+  part: Part
   batch: Batch
   slot: number
   heat: number
@@ -102,7 +110,8 @@ const CAMERA_DISTANCE = 400
 const MAXIMUM_SCALE = 118
 const CLICK_TOLERANCE = 5
 const SMALL_TARGET_RADIUS = 12
-const HOT_THRESHOLD = 0.55
+const HOT_THRESHOLD = 0.85
+const SPIN_SPEED = 0.22
 const SETTLED = 0.002
 
 export class AssemblyRenderer {
@@ -113,6 +122,11 @@ export class AssemblyRenderer {
     uExplode: { value: 0 },
     uTime: { value: 0 },
     uFocusing: { value: 0 },
+    uSpin: { value: 0 },
+    uRadius: { value: 1 },
+    uRight: { value: new Vector3(1, 0, 0) },
+    uUp: { value: new Vector3(0, 1, 0) },
+    uEdgeStrength: { value: 0.5 },
     uView: { value: new Vector3(0, 0, 1) },
     uPaper: { value: new Color() },
     uInk: { value: new Color() },
@@ -128,18 +142,21 @@ export class AssemblyRenderer {
   private readonly haloMaterial: ShaderMaterial
   private readonly shaftMaterial: ShaderMaterial
   private readonly routeMaterial: ShaderMaterial
-  private readonly partGeometries = new Map(
-    PART_SHAPES.map((shape) => [shape, createPartGeometry(shape)]),
-  )
+  private readonly leaderMaterial: ShaderMaterial
+  private readonly partGeometries = new Map<string, PartGeometry>()
+  private readonly shaftGeometry = createShaftGeometry()
+  private readonly leaderGeometry = createLeaderGeometry()
   private readonly haloGeometry = createHaloGeometry()
   private readonly routeMesh: Mesh<BufferGeometry, ShaderMaterial>
   private readonly resizeObserver: ResizeObserver
   private readonly visibilityObserver: IntersectionObserver
   private readonly listeners = new AbortController()
 
-  private states = new Map<string, PartState>()
+  private states = new Map<string, PartState<AssemblyPart>>()
   private batches: Batch[] = []
   private shafts: AssemblyShaft[] = []
+  private shaftStates: PartState[] = []
+  private labels: AssemblyLabel[] = []
   private disposableGeometries: BufferGeometry[] = []
   private route: string[][] = []
   private selection: string | null = null
@@ -156,6 +173,8 @@ export class AssemblyRenderer {
   private explode = 0
   private targetExplode = 0
   private explodeSpeed = 1.6
+  private spinning = false
+  private spinSpeed = 0
   private animationHandle = 0
   private lastTime = 0
   private visible = true
@@ -200,8 +219,12 @@ export class AssemblyRenderer {
       shaftVertexShader,
       shaftFragmentShader,
     )
-    this.shaftMaterial.transparent = true
-    this.shaftMaterial.depthWrite = false
+    this.leaderMaterial = this.createMaterial(
+      leaderVertexShader,
+      leaderFragmentShader,
+    )
+    this.leaderMaterial.transparent = true
+    this.leaderMaterial.depthWrite = false
     this.routeMaterial = this.createMaterial(
       routeVertexShader,
       routeFragmentShader,
@@ -237,6 +260,7 @@ export class AssemblyRenderer {
       color.set(colors.heat[index]!),
     )
     this.uniforms.uHaloStrength.value = colors.haloStrength
+    this.uniforms.uEdgeStrength.value = colors.edgeStrength
     for (const color of [
       this.uniforms.uPaper.value,
       this.uniforms.uInk.value,
@@ -256,11 +280,23 @@ export class AssemblyRenderer {
     this.states = new Map()
     this.shafts = assembly.shafts
 
-    for (const shape of PART_SHAPES) {
-      const parts = assembly.parts.filter((part) => part.shape === shape)
-      if (parts.length > 0) this.addBatch(shape, parts, previous, revealed)
+    this.labels = assembly.labels
+    const groups = new Map<string, AssemblyPart[]>()
+    for (const part of assembly.parts) {
+      const key = `${part.shape}:${part.holes}`
+      const group = groups.get(key)
+      if (group) group.push(part)
+      else groups.set(key, [part])
+    }
+    for (const [key, parts] of groups) {
+      this.addBatch(this.geometryFor(key, parts[0]!), parts, previous, revealed)
     }
     this.addShafts(assembly.shafts)
+    this.uniforms.uRadius.value = assembly.parts.reduce(
+      (radius, { exploded: [x, y, z] }) =>
+        Math.max(radius, Math.hypot(x, y, z)),
+      1,
+    )
     this.selection = null
     this.route = []
     this.uniforms.uFocusing.value = 0
@@ -294,6 +330,11 @@ export class AssemblyRenderer {
     this.requestFrame()
   }
 
+  setSpinning(spinning: boolean): void {
+    this.spinning = spinning && !this.reducedMotion
+    this.requestFrame()
+  }
+
   setInsets(insets: Insets): void {
     this.insets = insets
     this.requestFrame()
@@ -306,10 +347,13 @@ export class AssemblyRenderer {
   ): void {
     this.selection = selection
     this.route = route
-    this.uniforms.uFocusing.value = selection ? 1 : 0
+    this.uniforms.uFocusing.value = related ? 1 : 0
     for (const [id, state] of this.states) {
       state.targetFocus =
         related === null ? 0 : id === selection ? 1 : related.has(id) ? 0 : -1
+    }
+    for (const state of this.shaftStates) {
+      state.targetFocus = related === null ? 0 : -0.8
     }
     this.routeMesh.visible = route.some((path) => path.length > 1)
     this.requestFrame()
@@ -333,6 +377,17 @@ export class AssemblyRenderer {
     return this.projectPoint(this.positionOf(state.part))
   }
 
+  projectLabels(): ScreenPoint[] {
+    const progress = this.explode ** 2 * (3 - 2 * this.explode)
+    return this.labels.map(({ assembled, exploded }) =>
+      this.projectPoint(
+        assembled.map(
+          (value, axis) => value + (exploded[axis]! - value) * progress,
+        ) as Point,
+      ),
+    )
+  }
+
   assemblyCentre(): ScreenPoint {
     const free = this.freeArea()
     return { x: free.x + free.width / 2, y: free.y + free.height / 2 }
@@ -350,12 +405,15 @@ export class AssemblyRenderer {
       edges.dispose()
     }
     this.haloGeometry.dispose()
+    this.shaftGeometry.dispose()
+    this.leaderGeometry.dispose()
     this.routeMesh.geometry.dispose()
     for (const material of [
       this.surfaceMaterial,
       this.edgeMaterial,
       this.haloMaterial,
       this.shaftMaterial,
+      this.leaderMaterial,
       this.routeMaterial,
     ]) {
       material.dispose()
@@ -375,10 +433,18 @@ export class AssemblyRenderer {
     })
   }
 
+  private geometryFor(key: string, part: AssemblyPart): PartGeometry {
+    const existing = this.partGeometries.get(key)
+    if (existing) return existing
+    const geometry = createPartGeometry(part.shape, part.holes)
+    this.partGeometries.set(key, geometry)
+    return geometry
+  }
+
   private addBatch(
-    shape: PartShape,
+    { surface, edges }: PartGeometry,
     parts: AssemblyPart[],
-    previous: Map<string, PartState>,
+    previous: Map<string, PartState<AssemblyPart>>,
     revealed: boolean,
   ): void {
     const condition = new InstancedBufferAttribute(
@@ -389,7 +455,7 @@ export class AssemblyRenderer {
     const batch: Batch = { condition, states: [] }
     parts.forEach((part, slot) => {
       const known = previous.get(part.id)
-      const state: PartState = {
+      const state: PartState<AssemblyPart> = {
         part,
         batch,
         slot,
@@ -413,12 +479,21 @@ export class AssemblyRenderer {
     const attributes = {
       assembledPosition: vectors((part) => part.assembled, 3),
       explodedPosition: vectors((part) => part.exploded, 3),
-      partScale: vectors((part) => part.scale, 3),
-      motion: vectors((part) => [part.angle, part.turns, part.delay, 0], 4),
+      partSize: vectors((part) => [part.halfLength, part.radius], 2),
+      holeEnd: vectors((part) => [part.hole ?? 0], 1),
+      motion: vectors(
+        (part) => [part.angle, part.turns, part.delay, part.spin],
+        4,
+      ),
+      shaftDepth: vectors((part) => part.axis, 2),
       condition,
     }
-    const { surface, edges } = this.partGeometries.get(shape)!
-    const instanced = [surface, edges, this.haloGeometry].map((source) => {
+    const instanced = [
+      surface,
+      edges,
+      this.haloGeometry,
+      this.leaderGeometry,
+    ].map((source) => {
       const geometry = new InstancedBufferGeometry()
       geometry.instanceCount = parts.length
       for (const [name, attribute] of Object.entries(source.attributes)) {
@@ -435,10 +510,13 @@ export class AssemblyRenderer {
       new Mesh(instanced[0], this.surfaceMaterial),
       new LineSegments(instanced[1], this.edgeMaterial),
       new Mesh(instanced[2], this.haloMaterial),
+      ...(parts[0]!.hole === null
+        ? []
+        : [new LineSegments(instanced[3], this.leaderMaterial)]),
     ]
     objects.forEach((object, order) => {
       object.frustumCulled = false
-      object.renderOrder = [0, 2, 1][order]!
+      object.renderOrder = [0, 2, 1, 2][order]!
       object.userData.assembly = true
       this.scene.add(object)
     })
@@ -446,51 +524,56 @@ export class AssemblyRenderer {
   }
 
   private addShafts(shafts: AssemblyShaft[]): void {
-    const assembled: number[] = []
-    const exploded: number[] = []
-    const interpolate = (from: Point, to: Point, fraction: number) =>
-      from.map((value, axis) => value + (to[axis]! - value) * fraction)
-    for (const shaft of shafts) {
-      const length = shaft.explodedEnd[0] - shaft.explodedStart[0]
-      const pattern = 1.1
-      const count = Math.max(1, Math.round(length / pattern))
-      for (let index = 0; index < count; index += 1) {
-        for (const [start, end] of [
-          [0, 0.68],
-          [0.8, 0.88],
-        ] as const) {
-          for (const fraction of [
-            (index + start) / count,
-            (index + end) / count,
-          ]) {
-            assembled.push(
-              ...interpolate(
-                shaft.assembledStart,
-                shaft.assembledEnd,
-                fraction,
-              ),
-            )
-            exploded.push(
-              ...interpolate(shaft.explodedStart, shaft.explodedEnd, fraction),
-            )
-          }
-        }
-      }
+    if (shafts.length === 0) return
+    const condition = new InstancedBufferAttribute(
+      new Float32Array(shafts.length * 4),
+      4,
+    )
+    condition.setUsage(DynamicDrawUsage)
+    const batch: Batch = { condition, states: [] }
+    this.shaftStates = shafts.map((_, slot) => ({
+      part: null,
+      batch,
+      slot,
+      heat: 0,
+      targetHeat: 0,
+      reveal: 1,
+      targetReveal: 1,
+      focus: 0,
+      targetFocus: 0,
+    }))
+    batch.states.push(...this.shaftStates)
+    this.batches.push(batch)
+
+    const geometry = new InstancedBufferGeometry()
+    geometry.instanceCount = shafts.length
+    for (const [name, attribute] of Object.entries(
+      this.shaftGeometry.attributes,
+    )) {
+      geometry.setAttribute(name, attribute)
     }
-    const geometry = new BufferGeometry()
+    geometry.setIndex(this.shaftGeometry.index)
+    const spans = (select: (shaft: AssemblyShaft) => number[]) =>
+      new InstancedBufferAttribute(new Float32Array(shafts.flatMap(select)), 2)
     geometry.setAttribute(
-      "position",
-      new BufferAttribute(new Float32Array(assembled), 3),
+      "assembledSpan",
+      spans((shaft) => shaft.assembled),
     )
     geometry.setAttribute(
-      "explodedPosition",
-      new BufferAttribute(new Float32Array(exploded), 3),
+      "explodedSpan",
+      spans((shaft) => shaft.exploded),
     )
+    geometry.setAttribute(
+      "shaftDepth",
+      spans((shaft) => shaft.axis),
+    )
+    geometry.setAttribute("condition", condition)
     this.disposableGeometries.push(geometry)
-    const lines = new LineSegments(geometry, this.shaftMaterial)
-    lines.frustumCulled = false
-    lines.userData.assembly = true
-    this.scene.add(lines)
+    const mesh = new Mesh(geometry, this.shaftMaterial)
+    mesh.frustumCulled = false
+    mesh.userData.assembly = true
+    this.scene.add(mesh)
+    this.writeConditions(batch)
   }
 
   private clearAssembly(): void {
@@ -501,6 +584,8 @@ export class AssemblyRenderer {
     this.disposableGeometries = []
     this.batches = []
     this.shafts = []
+    this.shaftStates = []
+    this.labels = []
   }
 
   private requestFrame(): void {
@@ -526,7 +611,7 @@ export class AssemblyRenderer {
 
   private isAlive(): boolean {
     if (this.reducedMotion || document.hidden) return false
-    if (this.routeMesh.visible) return true
+    if (this.routeMesh.visible || this.spinning) return true
     for (const state of this.states.values()) {
       if (state.heat > HOT_THRESHOLD) return true
     }
@@ -544,6 +629,9 @@ export class AssemblyRenderer {
     }
 
     if (!this.reducedMotion) this.uniforms.uTime.value += delta
+    const spinTarget = this.spinning && this.hovered === null ? SPIN_SPEED : 0
+    this.spinSpeed = follow(this.spinSpeed, spinTarget, 3)
+    this.uniforms.uSpin.value += this.spinSpeed * delta
     this.explode = follow(this.explode, this.targetExplode, this.explodeSpeed)
     this.uniforms.uExplode.value = this.explode
     this.yaw = follow(this.yaw, this.targetYaw, 12)
@@ -594,10 +682,30 @@ export class AssemblyRenderer {
   }
 
   private positionOf(part: AssemblyPart): Point {
+    const { x, height, offset, depth } = this.placementOf(part)
+    const angle = this.uniforms.uSpin.value * part.spin
+    return [
+      x,
+      height * Math.cos(angle) - offset * Math.sin(angle),
+      depth + height * Math.sin(angle) + offset * Math.cos(angle),
+    ]
+  }
+
+  private placementOf(part: AssemblyPart): {
+    x: number
+    height: number
+    offset: number
+    depth: number
+  } {
     const progress = this.progressOf(part)
-    return part.assembled.map(
-      (value, axis) => value + (part.exploded[axis]! - value) * progress,
-    ) as Point
+    const blend = (from: number, to: number) => from + (to - from) * progress
+    const depth = blend(part.axis[0], part.axis[1])
+    return {
+      x: blend(part.assembled[0], part.exploded[0]),
+      height: blend(part.assembled[1], part.exploded[1]),
+      offset: blend(part.assembled[2], part.exploded[2]) - depth,
+      depth,
+    }
   }
 
   private viewAxes(): { right: Vector3; up: Vector3; view: Vector3 } {
@@ -628,13 +736,15 @@ export class AssemblyRenderer {
       minimumY: Number.POSITIVE_INFINITY,
       maximumY: Number.NEGATIVE_INFINITY,
     }
-    const include = ([x, y, z]: Point, radius: number) => {
+    const include = ([x, y, z]: Point, radius: number, orbit = 0) => {
       const planeX = x * right.x + y * right.y + z * right.z
       const planeY = x * up.x + y * up.y + z * up.z
-      bounds.minimumX = Math.min(bounds.minimumX, planeX - radius)
-      bounds.maximumX = Math.max(bounds.maximumX, planeX + radius)
-      bounds.minimumY = Math.min(bounds.minimumY, planeY - radius)
-      bounds.maximumY = Math.max(bounds.maximumY, planeY + radius)
+      const extentX = radius + orbit * Math.sqrt(1 - right.x ** 2)
+      const extentY = radius + orbit * Math.sqrt(1 - up.x ** 2)
+      bounds.minimumX = Math.min(bounds.minimumX, planeX - extentX)
+      bounds.maximumX = Math.max(bounds.maximumX, planeX + extentX)
+      bounds.minimumY = Math.min(bounds.minimumY, planeY - extentY)
+      bounds.maximumY = Math.max(bounds.maximumY, planeY + extentY)
     }
     if (this.selection) {
       const focused = new Set([this.selection, ...this.route.flat()])
@@ -644,20 +754,17 @@ export class AssemblyRenderer {
       }
     } else {
       for (const { part } of this.states.values()) {
-        include(this.positionOf(part), part.radius)
+        const { x, height, offset, depth } = this.placementOf(part)
+        const orbit = Math.hypot(height, offset)
+        if (orbit > 0) include([x, 0, depth], part.radius, orbit)
+        else include([x, 0, depth], 0.2, part.radius)
       }
       for (const shaft of this.shafts) {
-        const progress = this.explode
-        for (const [from, to] of [
-          [shaft.assembledStart, shaft.explodedStart],
-          [shaft.assembledEnd, shaft.explodedEnd],
-        ] as const) {
-          include(
-            from.map(
-              (value, axis) => value + (to[axis]! - value) * progress,
-            ) as Point,
-            0,
-          )
+        const progress = this.explode ** 2 * (3 - 2 * this.explode)
+        const depth = shaft.axis[0] + (shaft.axis[1] - shaft.axis[0]) * progress
+        for (const end of [0, 1] as const) {
+          const from = shaft.assembled[end]
+          include([from + (shaft.exploded[end] - from) * progress, 0, depth], 0)
         }
       }
     }
@@ -712,7 +819,10 @@ export class AssemblyRenderer {
     this.camera.lookAt(centre)
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
-    this.uniforms.uView.value.copy(view)
+    const axes = this.viewAxes()
+    this.uniforms.uView.value.copy(axes.view)
+    this.uniforms.uRight.value.copy(axes.right)
+    this.uniforms.uUp.value.copy(axes.up)
   }
 
   private updateRoute(): void {
@@ -787,7 +897,7 @@ export class AssemblyRenderer {
     let best: string | null = null
     let bestDepth = Number.NEGATIVE_INFINITY
     for (const [id, state] of this.states) {
-      if (state.targetFocus < 0 && this.selection) continue
+      if (state.targetFocus < 0) continue
       const position = this.positionOf(state.part)
       const point = this.projectPoint(position)
       const distance = Math.hypot(point.x - x, point.y - y)
@@ -798,8 +908,7 @@ export class AssemblyRenderer {
       if (distance > reach) continue
       const depth =
         position[0] * view.x + position[1] * view.y + position[2] * view.z
-      const isFastener =
-        state.part.shape === "bolt" || state.part.shape === "washer"
+      const isFastener = state.part.hole !== null
       const priority = depth + (isFastener ? 2.5 : 0)
       if (priority > bestDepth) {
         bestDepth = priority

@@ -1,16 +1,11 @@
 import type { Component, ProjectGraph } from "@billofmaterial/sbom-core"
 import { indexGraph } from "@billofmaterial/sbom-core"
 
-export type PartShape = "gear" | "flange" | "ring" | "nut" | "bolt" | "washer"
+export type StationShape = "gear" | "flange" | "bearing" | "nut"
 
-export const PART_SHAPES: PartShape[] = [
-  "gear",
-  "flange",
-  "ring",
-  "nut",
-  "bolt",
-  "washer",
-]
+export type FastenerShape = "bolt" | "washer-bolt"
+
+export type PartShape = StationShape | FastenerShape
 
 export type Point = [number, number, number]
 
@@ -25,43 +20,78 @@ export interface AssemblyNode {
 export interface AssemblyPart {
   id: string
   shape: PartShape
+  holes: number
   assembled: Point
   exploded: Point
-  scale: Point
+  halfLength: number
+  radius: number
   angle: number
   turns: number
   delay: number
-  radius: number
+  axis: [number, number]
+  spin: number
+  hole: number | null
 }
 
 export interface AssemblyShaft {
-  assembledStart: Point
-  assembledEnd: Point
-  explodedStart: Point
-  explodedEnd: Point
+  assembled: [number, number]
+  exploded: [number, number]
+  axis: [number, number]
+}
+
+export interface AssemblyLabel {
+  text: string
+  assembled: Point
+  exploded: Point
 }
 
 export interface Assembly {
   parts: AssemblyPart[]
   shafts: AssemblyShaft[]
+  labels: AssemblyLabel[]
+}
+
+export interface HolePosition {
+  height: number
+  depth: number
+  circle: number
 }
 
 interface Station {
   node: AssemblyNode
   children: string[]
-  shape: PartShape
+  shape: StationShape
   radius: number
-  halfThickness: number
-  outerRadius: number
-  reach: number
+  halfLength: number
 }
 
+export const SHAFT_RADIUS = 0.17
+export const HOLE_RADIUS = 0.1
+export const BOLT_HEAD_RADIUS = 0.17
+export const BOLT_HEAD_LENGTH = 0.14
+export const BOLT_SHANK_LENGTH = 0.36
+export const NUT_RADIUS = 0.42
+
+const HOLE_PITCH = 0.42
+const FIRST_CIRCLE: Record<StationShape, number> = {
+  gear: 0.68,
+  flange: 0.68,
+  bearing: 0.78,
+  nut: 0,
+}
+const HALF_LENGTH: Record<StationShape, number> = {
+  gear: 0.24,
+  flange: 0.15,
+  bearing: 0.2,
+  nut: 0.17,
+}
 const GEAR_THRESHOLD = 25
 const FLANGE_THRESHOLD = 8
-const RING_THRESHOLD = 2
-const FASTENER_SPACING = 0.46
-const FASTENER_RADIUS = 0.17
-const SHAFT_LENGTH_FACTOR = 2.1
+const RIM = 0.3
+const PULL_DISTANCE = 0.62
+const SHAFT_LENGTH_FACTORS = [2.8, 4, 5.6, 8, 11]
+const PREFERRED_PROPORTION = 1.6
+const MINIMUM_PER_SHAFT = 5
 
 export function nodesFromGraph(graph: ProjectGraph): AssemblyNode[] {
   const index = indexGraph(graph)
@@ -84,38 +114,122 @@ export function nodesFromComponents(components: Component[]): AssemblyNode[] {
   }))
 }
 
+export function stationShape(holes: number): StationShape {
+  if (holes >= GEAR_THRESHOLD) return "gear"
+  if (holes >= FLANGE_THRESHOLD) return "flange"
+  return holes > 0 ? "bearing" : "nut"
+}
+
+export function holePattern(
+  shape: StationShape,
+  holes: number,
+): HolePosition[] {
+  const positions: HolePosition[] = []
+  let circle = 0
+  let radius = FIRST_CIRCLE[shape]
+  while (positions.length < holes) {
+    const capacity = Math.max(
+      3,
+      Math.floor((2 * Math.PI * radius) / HOLE_PITCH),
+    )
+    const remaining = holes - positions.length
+    const count = Math.min(capacity, remaining)
+    for (let slot = 0; slot < count; slot += 1) {
+      const angle = ((slot + (circle % 2) * 0.5) / count) * Math.PI * 2
+      positions.push({
+        height: Math.cos(angle) * radius,
+        depth: Math.sin(angle) * radius,
+        circle,
+      })
+    }
+    circle += 1
+    radius += HOLE_PITCH
+  }
+  return positions
+}
+
+export function stationRadius(shape: StationShape, holes: number): number {
+  if (shape === "nut") return NUT_RADIUS
+  const circles = (holePattern(shape, holes).at(-1)?.circle ?? 0) + 1
+  return FIRST_CIRCLE[shape] + (circles - 1) * HOLE_PITCH + RIM
+}
+
 export function buildAssembly(input: AssemblyNode[]): Assembly {
   const nodes = [...input].sort((left, right) => (left.id < right.id ? -1 : 1))
+  const nodeById = new Map(nodes.map((node) => [node.id, node]))
   const childrenByOwner = assignOwners(nodes)
   const stations = nodes
     .filter((node) => node.direct)
     .map((node) => createStation(node, childrenByOwner.get(node.id) ?? []))
 
-  const rows = [
-    ...splitIntoShafts(stations.filter((station) => station.node.production)),
-    ...splitIntoShafts(stations.filter((station) => !station.node.production)),
-  ]
-  const nodeById = new Map(nodes.map((node) => [node.id, node]))
-  const parts: AssemblyPart[] = []
-  const shafts: AssemblyShaft[] = []
-  let assembledOffset = 0
-  let explodedOffset = 0
-  let previousAssembled = 0
-  let previousExploded = 0
+  const candidates = SHAFT_LENGTH_FACTORS.map((factor) =>
+    arrange(stations, nodeById, factor),
+  )
+  const distanceFromPreferred = (assembly: Assembly) =>
+    Math.abs(Math.log(proportion(assembly) / PREFERRED_PROPORTION))
+  return candidates.reduce((best, candidate) =>
+    distanceFromPreferred(candidate) < distanceFromPreferred(best) - 0.05
+      ? candidate
+      : best,
+  )
+}
 
-  rows.forEach((row, rowIndex) => {
-    const widest = Math.max(...row.map((station) => station.outerRadius))
-    const thickest = Math.max(...row.map((station) => station.radius))
-    if (rowIndex > 0) {
-      explodedOffset += previousExploded + widest + 0.7
-      assembledOffset += previousAssembled + thickest + 0.35
-    }
-    previousExploded = widest
-    previousAssembled = thickest
-    placeRow(row, assembledOffset, explodedOffset, nodeById, parts, shafts)
-  })
-  centre(parts, shafts)
-  return { parts, shafts }
+function proportion({ parts, shafts }: Assembly): number {
+  if (shafts.length === 0) return PREFERRED_PROPORTION
+  let length = 0
+  let minimum = Number.POSITIVE_INFINITY
+  let maximum = Number.NEGATIVE_INFINITY
+  for (const { exploded } of shafts) {
+    length = Math.max(length, exploded[1] - exploded[0])
+  }
+  for (const part of parts) {
+    minimum = Math.min(minimum, part.axis[1] - part.radius)
+    maximum = Math.max(maximum, part.axis[1] + part.radius)
+  }
+  return length / (maximum - minimum)
+}
+
+function arrange(
+  stations: Station[],
+  nodeById: Map<string, AssemblyNode>,
+  factor: number,
+): Assembly {
+  const assembly: Assembly = { parts: [], shafts: [], labels: [] }
+  const groups = [
+    {
+      text: "Production",
+      stations: stations.filter((station) => station.node.production),
+    },
+    {
+      text: "Development",
+      stations: stations.filter((station) => !station.node.production),
+    },
+  ]
+  let assembledDepth = 0
+  let explodedDepth = 0
+  let previousRadius = 0
+  for (const group of groups) {
+    splitIntoShafts(group.stations, factor).forEach((row, rowIndex) => {
+      const radius = Math.max(...row.map((station) => station.radius))
+      if (assembly.shafts.length > 0) {
+        const separation = rowIndex === 0 ? 1.4 : 0.6
+        assembledDepth += previousRadius + radius + separation * 0.35
+        explodedDepth += previousRadius + radius + separation
+      }
+      previousRadius = radius
+      const direction = assembly.shafts.length % 2 === 0 ? 1 : -1
+      placeRow(
+        row,
+        [assembledDepth, explodedDepth],
+        direction,
+        nodeById,
+        assembly,
+        rowIndex === 0 ? group.text : null,
+      )
+    })
+  }
+  centre(assembly)
+  return assembly
 }
 
 function assignOwners(nodes: AssemblyNode[]): Map<string, string[]> {
@@ -147,91 +261,63 @@ function assignOwners(nodes: AssemblyNode[]): Map<string, string[]> {
 }
 
 function createStation(node: AssemblyNode, children: string[]): Station {
-  const count = children.length
-  const shape: PartShape =
-    count >= GEAR_THRESHOLD
-      ? "gear"
-      : count >= FLANGE_THRESHOLD
-        ? "flange"
-        : count >= RING_THRESHOLD
-          ? "ring"
-          : "nut"
-  const radius = Math.min(0.42 + 0.17 * Math.sqrt(count), 2.4)
-  const halfThickness = { gear: 0.2, flange: 0.13, ring: 0.2, nut: 0.17 }[
-    shape as "gear" | "flange" | "ring" | "nut"
-  ]
-  const rings = ringRadii(radius, count)
+  const shape = stationShape(children.length)
   return {
     node,
     children,
     shape,
-    radius,
-    halfThickness,
-    outerRadius: (rings.at(-1) ?? radius) + FASTENER_RADIUS,
-    reach: count === 0 ? 0 : 0.7 + rings.length * 0.16,
+    radius: stationRadius(shape, children.length),
+    halfLength: HALF_LENGTH[shape],
   }
 }
 
-function ringRadii(stationRadius: number, count: number): number[] {
-  const radii: number[] = []
-  let radius = Math.max(stationRadius * 0.72, 0.42)
-  let remaining = count
-  while (remaining > 0) {
-    radii.push(radius)
-    remaining -= ringCapacity(radius)
-    radius += FASTENER_SPACING
-  }
-  return radii
-}
-
-function ringCapacity(radius: number): number {
-  return Math.max(3, Math.floor((2 * Math.PI * radius) / FASTENER_SPACING))
-}
-
-function splitIntoShafts(stations: Station[]): Station[][] {
+function splitIntoShafts(stations: Station[], factor: number): Station[][] {
   if (stations.length === 0) return []
   const perShaft = Math.max(
-    5,
-    Math.min(16, Math.ceil(Math.sqrt(stations.length) * SHAFT_LENGTH_FACTOR)),
+    MINIMUM_PER_SHAFT,
+    Math.ceil(Math.sqrt(stations.length) * factor),
   )
+  const shaftCount = Math.ceil(stations.length / perShaft)
   const ranked = [...stations].sort(
     (left, right) =>
       right.children.length - left.children.length ||
       (left.node.id < right.node.id ? -1 : 1),
   )
-  const rows: Station[][] = []
-  for (let index = 0; index < ranked.length; index += perShaft) {
-    const row: Station[] = []
-    ranked.slice(index, index + perShaft).forEach((station, position) => {
-      if (position % 2 === 0) row.push(station)
-      else row.unshift(station)
-    })
-    rows.push(row)
-  }
+  const rows = Array.from({ length: shaftCount }, (): Station[] => [])
+  ranked.forEach((station, position) => {
+    const row = rows[position % shaftCount]!
+    if (row.length % 2 === 0) row.push(station)
+    else row.unshift(station)
+  })
   return rows
 }
 
 function placeRow(
   row: Station[],
-  assembledOffset: number,
-  explodedOffset: number,
+  axis: [number, number],
+  direction: number,
   nodeById: Map<string, AssemblyNode>,
-  parts: AssemblyPart[],
-  shafts: AssemblyShaft[],
+  assembly: Assembly,
+  label: string | null,
 ): void {
-  let assembledX = 0
-  let explodedX = 0
   const assembledPositions: number[] = []
   const explodedPositions: number[] = []
+  let assembledX = 0
+  let explodedX = 0
   row.forEach((station, index) => {
     const previous = row[index - 1]
     if (previous) {
-      assembledX += previous.halfThickness + station.halfThickness + 0.04
-      explodedX += Math.max(
-        0.95,
-        previous.halfThickness + previous.reach + station.halfThickness + 0.45,
-        (previous.outerRadius + station.outerRadius) * 0.42,
-      )
+      const lengths = previous.halfLength + station.halfLength
+      const hasBolts = previous.children.length > 0
+      assembledX += lengths + (hasBolts ? BOLT_HEAD_LENGTH + 0.03 : 0.03)
+      explodedX +=
+        lengths +
+        Math.max(
+          hasBolts
+            ? PULL_DISTANCE + BOLT_SHANK_LENGTH + BOLT_HEAD_LENGTH + 0.3
+            : 0.38,
+          Math.min(previous.radius, station.radius) * 0.8,
+        )
     }
     assembledPositions.push(assembledX)
     explodedPositions.push(explodedX)
@@ -240,89 +326,101 @@ function placeRow(
   const explodedShift = explodedX / 2
 
   row.forEach((station, index) => {
-    const seed = hash(station.node.id)
+    const seed = hash(station.node.id) * Math.PI * 2
     const assembledCentre = assembledPositions[index]! - assembledShift
     const explodedCentre = explodedPositions[index]! - explodedShift
-    const delay = row.length < 2 ? 0 : Math.abs(index / (row.length - 1) - 0.5)
-    parts.push({
+    const offset =
+      row.length < 2 ? 0.5 : Math.abs(index / (row.length - 1) - 0.5)
+    const delay = 0.5 - offset
+    const spin = station.shape === "bearing" ? 0 : direction
+    assembly.parts.push({
       id: station.node.id,
       shape: station.shape,
-      assembled: [assembledCentre, 0, assembledOffset],
-      exploded: [explodedCentre, 0, explodedOffset],
-      scale: [station.halfThickness, station.radius, station.radius],
-      angle: seed * Math.PI * 2,
-      turns: station.shape === "nut" ? 0.5 : 0.08,
-      delay: 0.5 - delay,
+      holes: station.children.length,
+      assembled: [assembledCentre, 0, axis[0]],
+      exploded: [explodedCentre, 0, axis[1]],
+      halfLength: station.halfLength,
       radius: station.radius,
+      angle: seed,
+      turns: station.shape === "nut" ? 1.5 * Math.sign(explodedCentre || 1) : 0,
+      delay,
+      axis: [...axis],
+      spin,
+      hole: null,
     })
 
-    let placed = 0
-    ringRadii(station.radius, station.children.length).forEach(
-      (radius, ring) => {
-        const capacity = Math.min(
-          ringCapacity(radius),
-          station.children.length - placed,
-        )
-        for (let slot = 0; slot < capacity; slot += 1) {
-          const id = station.children[placed]!
-          placed += 1
-          const angle =
-            ((slot + (ring % 2) * 0.5) / capacity) * Math.PI * 2 + seed
-          const isLeaf = (nodeById.get(id)?.dependencies.length ?? 0) === 0
-          const assembledRadius = Math.min(
-            radius,
-            station.radius * (0.55 + (0.35 * (ring + 1)) / (ring + 2)),
-          )
-          const depthOffset = station.halfThickness + 0.5 + ring * 0.16
-          parts.push({
-            id,
-            shape: isLeaf ? "bolt" : "washer",
-            assembled: [
-              assembledCentre + station.halfThickness * 0.8,
-              Math.cos(angle) * assembledRadius,
-              assembledOffset + Math.sin(angle) * assembledRadius,
-            ],
-            exploded: [
-              explodedCentre + depthOffset,
-              Math.cos(angle) * radius,
-              explodedOffset + Math.sin(angle) * radius,
-            ],
-            scale: isLeaf ? [0.26, 0.13, 0.13] : [0.07, 0.17, 0.17],
-            angle: hash(id) * Math.PI * 2,
-            turns: isLeaf ? 2 : 0.6,
-            delay: 0.5 - delay + 0.12 + ring * 0.05,
-            radius: FASTENER_RADIUS,
-          })
-        }
+    const cosine = Math.cos(seed)
+    const sine = Math.sin(seed)
+    holePattern(station.shape, station.children.length).forEach(
+      ({ height, depth, circle }, position) => {
+        const id = station.children[position]!
+        const y = height * cosine - depth * sine
+        const z = height * sine + depth * cosine
+        const face = station.halfLength
+        const needsMore = (nodeById.get(id)?.dependencies.length ?? 0) > 0
+        assembly.parts.push({
+          id,
+          shape: needsMore ? "washer-bolt" : "bolt",
+          holes: 0,
+          assembled: [assembledCentre + face, y, axis[0] + z],
+          exploded: [
+            explodedCentre + face + PULL_DISTANCE + BOLT_SHANK_LENGTH,
+            y,
+            axis[1] + z,
+          ],
+          halfLength: (BOLT_SHANK_LENGTH + BOLT_HEAD_LENGTH) / 2,
+          radius: BOLT_HEAD_RADIUS,
+          angle: hash(id) * Math.PI * 2,
+          turns: 2.5,
+          delay: delay + 0.16 + circle * 0.05,
+          axis: [...axis],
+          spin,
+          hole: explodedCentre + face,
+        })
       },
     )
   })
 
   const last = row.at(-1)!
-  shafts.push({
-    assembledStart: [-assembledShift - 0.8, 0, assembledOffset],
-    assembledEnd: [assembledShift + 0.8, 0, assembledOffset],
-    explodedStart: [-explodedShift - 1.1, 0, explodedOffset],
-    explodedEnd: [explodedShift + last.reach + 1.1, 0, explodedOffset],
-  })
+  const tail =
+    last.children.length > 0
+      ? PULL_DISTANCE + BOLT_SHANK_LENGTH + BOLT_HEAD_LENGTH + 0.3
+      : 0.35
+  const shaft: AssemblyShaft = {
+    assembled: [-assembledShift - 0.5, assembledShift + 0.5],
+    exploded: [-explodedShift - 0.7, explodedShift + tail + 0.4],
+    axis: [...axis],
+  }
+  assembly.shafts.push(shaft)
+  if (label) {
+    assembly.labels.push({
+      text: label,
+      assembled: [shaft.assembled[0], 0, axis[0]],
+      exploded: [shaft.exploded[0], 0, axis[1]],
+    })
+  }
 }
 
-function centre(parts: AssemblyPart[], shafts: AssemblyShaft[]): void {
-  for (const key of ["assembled", "exploded"] as const) {
-    const depths = parts.map((part) => part[key][2])
-    if (depths.length === 0) return
+function centre({ parts, shafts, labels }: Assembly): void {
+  for (const [key, index] of [
+    ["assembled", 0],
+    ["exploded", 1],
+  ] as const) {
     let minimum = Number.POSITIVE_INFINITY
     let maximum = Number.NEGATIVE_INFINITY
-    for (const depth of depths) {
-      minimum = Math.min(minimum, depth)
-      maximum = Math.max(maximum, depth)
+    for (const part of parts) {
+      if (part.hole !== null) continue
+      minimum = Math.min(minimum, part.axis[index] - part.radius)
+      maximum = Math.max(maximum, part.axis[index] + part.radius)
     }
+    if (!Number.isFinite(minimum)) return
     const shift = (minimum + maximum) / 2
-    for (const part of parts) part[key][2] -= shift
-    for (const shaft of shafts) {
-      shaft[`${key}Start`][2] -= shift
-      shaft[`${key}End`][2] -= shift
+    for (const part of parts) {
+      part[key][2] -= shift
+      part.axis[index] -= shift
     }
+    for (const shaft of shafts) shaft.axis[index] -= shift
+    for (const label of labels) label[key][2] -= shift
   }
 }
 

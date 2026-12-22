@@ -5,6 +5,8 @@ import { MoonIcon, SunIcon } from "lucide-react"
 import { useTheme } from "next-themes"
 import type { ReactNode } from "react"
 
+import { LogoMark } from "./logo"
+
 export function SiteHeader({
   onHome,
   children,
@@ -14,13 +16,14 @@ export function SiteHeader({
 }) {
   const { resolvedTheme, setTheme } = useTheme()
   return (
-    <header className="relative z-20 flex h-16 items-center gap-3 px-5 md:px-8">
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-rule bg-film px-5 md:px-8">
       <button
         type="button"
         onClick={onHome}
-        className="cursor-pointer font-display text-2xl font-semibold tracking-tight"
+        className="group/logo flex cursor-pointer items-center gap-2.5 font-display text-2xl font-semibold tracking-tight whitespace-nowrap"
       >
-        Bill of Material
+        <LogoMark className="h-8 w-10" />
+        <span className="max-sm:sr-only">Bill of Material</span>
       </button>
       <div className="ml-auto flex items-center gap-2">
         {children}

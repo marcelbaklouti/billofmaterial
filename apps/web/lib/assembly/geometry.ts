@@ -6,168 +6,195 @@ import {
   ExtrudeGeometry,
   Path,
   Shape,
+  SphereGeometry,
+  Vector2,
 } from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 
-import type { PartShape } from "./layout"
+import {
+  BOLT_HEAD_LENGTH,
+  BOLT_HEAD_RADIUS,
+  BOLT_SHANK_LENGTH,
+  HOLE_RADIUS,
+  holePattern,
+  NUT_RADIUS,
+  SHAFT_RADIUS,
+  stationRadius,
+  type PartShape,
+  type StationShape,
+} from "./layout"
 
 const EDGE_ANGLE = 28
+const BORE_RADIUS = SHAFT_RADIUS + 0.015
+const TOOTH_PITCH = 0.36
+const TOOTH_HEIGHT = 0.17
+const BEVEL_HOLE_LIMIT = 24
 
-function circle(radius: number): Path {
-  const path = new Path()
-  path.absarc(0, 0, radius, 0, Math.PI * 2, true)
-  return path
+function circlePoints(
+  radius: number,
+  segments: number,
+  centreX = 0,
+  centreY = 0,
+): Vector2[] {
+  return Array.from({ length: segments }, (_, index) => {
+    const angle = (index / segments) * Math.PI * 2
+    return new Vector2(
+      centreX + Math.cos(angle) * radius,
+      centreY + Math.sin(angle) * radius,
+    )
+  })
 }
 
-function polygon(sides: number, radius: number): Shape {
-  const shape = new Shape()
-  for (let index = 0; index < sides; index += 1) {
-    const angle = (index / sides) * Math.PI * 2
-    const x = Math.cos(angle) * radius
-    const y = Math.sin(angle) * radius
-    if (index === 0) shape.moveTo(x, y)
-    else shape.lineTo(x, y)
-  }
-  shape.closePath()
-  return shape
+function hole(radius: number, segments = 32, centreX = 0, centreY = 0): Path {
+  return new Path(circlePoints(radius, segments, centreX, centreY).reverse())
 }
 
-function disc(radius: number): Shape {
-  const shape = new Shape()
-  shape.absarc(0, 0, radius, 0, Math.PI * 2, false)
-  return shape
-}
-
-function toothedWheel(teeth: number): Shape {
-  const shape = new Shape()
-  const root = 0.86
-  for (let tooth = 0; tooth < teeth; tooth += 1) {
-    const start = (tooth / teeth) * Math.PI * 2
-    const step = (Math.PI * 2) / teeth
-    const corners: Array<[number, number]> = [
-      [root, 0],
-      [root, 0.22],
-      [1, 0.36],
-      [1, 0.64],
-      [root, 0.78],
-    ]
-    for (const [radius, fraction] of corners) {
-      const angle = start + step * fraction
-      const x = Math.cos(angle) * radius
-      const y = Math.sin(angle) * radius
-      if (tooth === 0 && fraction === 0) shape.moveTo(x, y)
-      else shape.lineTo(x, y)
-    }
-  }
-  shape.closePath()
-  return shape
-}
-
-function extrude(shape: Shape, halfLength = 1, bevel = 0.03): BufferGeometry {
+function extrude(
+  shape: Shape,
+  from: number,
+  to: number,
+  bevel = 0.02,
+): BufferGeometry {
+  const depth = to - from - bevel * 2
   const geometry = new ExtrudeGeometry(shape, {
-    depth: 2 * halfLength,
+    depth,
     bevelEnabled: bevel > 0,
     bevelSize: bevel,
-    bevelThickness: bevel * 3,
+    bevelThickness: bevel,
     bevelOffset: -bevel,
     bevelSegments: 1,
-    curveSegments: 40,
   })
-  geometry.translate(0, 0, -halfLength)
+  geometry.translate(0, 0, from + bevel)
   geometry.rotateY(Math.PI / 2)
-  geometry.deleteAttribute("uv")
   return geometry
 }
 
 function combine(geometries: BufferGeometry[]): BufferGeometry {
-  const prepared = geometries.map((geometry) => {
-    const plain = geometry.index ? geometry.toNonIndexed() : geometry
-    plain.deleteAttribute("uv")
-    return plain
+  return mergeGeometries(
+    geometries.map((geometry) => {
+      const plain = geometry.index ? geometry.toNonIndexed() : geometry
+      plain.deleteAttribute("uv")
+      return plain
+    }),
+  )
+}
+
+function gearOutline(radius: number): Vector2[] {
+  const teeth = Math.max(16, Math.round((2 * Math.PI * radius) / TOOTH_PITCH))
+  const root = radius - TOOTH_HEIGHT / 2
+  const tip = radius + TOOTH_HEIGHT / 2
+  return Array.from({ length: teeth }, (_, tooth) =>
+    (
+      [
+        [root, 0.02],
+        [root, 0.24],
+        [tip, 0.38],
+        [tip, 0.62],
+        [root, 0.76],
+      ] as const
+    ).map(([distance, fraction]) => {
+      const angle = ((tooth + fraction) / teeth) * Math.PI * 2
+      return new Vector2(Math.cos(angle) * distance, Math.sin(angle) * distance)
+    }),
+  ).flat()
+}
+
+function perforate(shape: Shape, station: StationShape, holes: number): void {
+  for (const { height, depth } of holePattern(station, holes)) {
+    shape.holes.push(hole(HOLE_RADIUS, 16, -depth, height))
+  }
+}
+
+function plate(
+  station: StationShape,
+  holes: number,
+  outline: Vector2[],
+  bore: number,
+  halfLength: number,
+): BufferGeometry {
+  const shape = new Shape(outline)
+  shape.holes.push(hole(bore))
+  perforate(shape, station, holes)
+  return extrude(
+    shape,
+    -halfLength,
+    halfLength,
+    holes <= BEVEL_HOLE_LIMIT ? 0.018 : 0,
+  )
+}
+
+function collar(radius: number, bore: number, from: number, to: number) {
+  const shape = new Shape(circlePoints(radius, 40))
+  shape.holes.push(hole(bore))
+  return extrude(shape, from, to)
+}
+
+function gear(holes: number): BufferGeometry {
+  const radius = stationRadius("gear", holes)
+  return combine([
+    plate("gear", holes, gearOutline(radius), BORE_RADIUS, 0.2),
+    collar(0.4, BORE_RADIUS, 0.2, 0.3),
+    collar(0.4, BORE_RADIUS, -0.3, -0.2),
+  ])
+}
+
+function flange(holes: number): BufferGeometry {
+  const radius = stationRadius("flange", holes)
+  return combine([
+    plate("flange", holes, circlePoints(radius, 88), BORE_RADIUS, 0.13),
+    collar(0.4, BORE_RADIUS, 0.13, 0.34),
+  ])
+}
+
+function bearing(holes: number): BufferGeometry {
+  const radius = stationRadius("bearing", holes)
+  const balls = Array.from({ length: 9 }, (_, index) => {
+    const angle = (index / 9) * Math.PI * 2
+    const ball = new SphereGeometry(0.078, 14, 10)
+    ball.translate(0.04, Math.cos(angle) * 0.385, Math.sin(angle) * 0.385)
+    return ball
   })
-  return mergeGeometries(prepared)
-}
-
-function gear(): BufferGeometry {
-  const wheel = toothedWheel(28)
-  wheel.holes.push(circle(0.16))
-  for (let index = 0; index < 6; index += 1) {
-    const angle = (index / 6) * Math.PI * 2
-    const hole = new Path()
-    hole.absarc(
-      Math.cos(angle) * 0.52,
-      Math.sin(angle) * 0.52,
-      0.13,
-      0,
-      Math.PI * 2,
-      true,
-    )
-    wheel.holes.push(hole)
-  }
-  const hub = disc(0.3)
-  hub.holes.push(circle(0.16))
-  return combine([extrude(wheel, 0.8, 0.012), extrude(hub, 1.5)])
-}
-
-function flange(): BufferGeometry {
-  const plate = disc(1)
-  plate.holes.push(circle(0.2))
-  for (let index = 0; index < 8; index += 1) {
-    const angle = (index / 8) * Math.PI * 2
-    const hole = new Path()
-    hole.absarc(
-      Math.cos(angle) * 0.78,
-      Math.sin(angle) * 0.78,
-      0.08,
-      0,
-      Math.PI * 2,
-      true,
-    )
-    plate.holes.push(hole)
-  }
-  const collar = disc(0.46)
-  collar.holes.push(circle(0.2))
-  return combine([extrude(plate, 0.7, 0.015), extrude(collar, 1.9)])
-}
-
-function ring(): BufferGeometry {
-  const outer = disc(1)
-  outer.holes.push(circle(0.74))
-  const inner = disc(0.56)
-  inner.holes.push(circle(0.3))
-  const cage = disc(0.75)
-  cage.holes.push(circle(0.55))
-  return combine([extrude(outer), extrude(inner), extrude(cage, 0.5, 0)])
+  return combine([
+    plate("bearing", holes, circlePoints(radius, 80), 0.56, 0.17),
+    collar(0.54, 0.455, -0.17, 0.2),
+    collar(0.315, BORE_RADIUS, -0.17, 0.2),
+    ...balls,
+  ])
 }
 
 function nut(): BufferGeometry {
-  const body = polygon(6, 1)
-  body.holes.push(circle(0.46))
-  return extrude(body)
+  const shape = new Shape(circlePoints(NUT_RADIUS, 6))
+  shape.holes.push(hole(BORE_RADIUS))
+  return combine([
+    extrude(shape, -0.15, 0.15, 0.03),
+    collar(NUT_RADIUS * 0.78, BORE_RADIUS, 0.15, 0.17),
+  ])
 }
 
-function bolt(): BufferGeometry {
-  const head = extrude(polygon(6, 1), 0.28)
-  head.translate(0.72, 0, 0)
-  const shank = new CylinderGeometry(0.5, 0.42, 1.44, 14)
+function bolt(withWasher: boolean): BufferGeometry {
+  const washerLength = withWasher ? 0.05 : 0
+  const head = extrude(
+    new Shape(circlePoints(BOLT_HEAD_RADIUS, 6)),
+    washerLength,
+    washerLength + BOLT_HEAD_LENGTH - 0.02,
+    0.018,
+  )
+  const shank = new CylinderGeometry(
+    HOLE_RADIUS * 0.82,
+    HOLE_RADIUS * 0.7,
+    BOLT_SHANK_LENGTH,
+    16,
+  )
   shank.rotateZ(-Math.PI / 2)
-  shank.translate(-0.28, 0, 0)
-  return combine([head, shank])
-}
-
-function washer(): BufferGeometry {
-  const body = disc(1)
-  body.holes.push(circle(0.5))
-  return extrude(body)
-}
-
-const BUILDERS: Record<PartShape, () => BufferGeometry> = {
-  gear,
-  flange,
-  ring,
-  nut,
-  bolt,
-  washer,
+  shank.translate(-BOLT_SHANK_LENGTH / 2, 0, 0)
+  if (!withWasher) return combine([head, shank])
+  const washer = extrude(
+    new Shape(circlePoints(BOLT_HEAD_RADIUS * 1.28, 28)),
+    0,
+    washerLength,
+    0.008,
+  )
+  return combine([head, shank, washer])
 }
 
 export interface PartGeometry {
@@ -175,9 +202,25 @@ export interface PartGeometry {
   edges: BufferGeometry
 }
 
-export function createPartGeometry(shape: PartShape): PartGeometry {
-  const surface = BUILDERS[shape]()
+export function createPartGeometry(
+  shape: PartShape,
+  holes: number,
+): PartGeometry {
+  const surface = {
+    gear: () => gear(holes),
+    flange: () => flange(holes),
+    bearing: () => bearing(holes),
+    nut: () => nut(),
+    bolt: () => bolt(false),
+    "washer-bolt": () => bolt(true),
+  }[shape]()
   return { surface, edges: new EdgesGeometry(surface, EDGE_ANGLE) }
+}
+
+export function createShaftGeometry(): BufferGeometry {
+  const geometry = new CylinderGeometry(SHAFT_RADIUS, SHAFT_RADIUS, 1, 28)
+  geometry.rotateZ(-Math.PI / 2)
+  return geometry
 }
 
 export function createHaloGeometry(): BufferGeometry {
@@ -190,6 +233,15 @@ export function createHaloGeometry(): BufferGeometry {
       ]),
       3,
     ),
+  )
+  return geometry
+}
+
+export function createLeaderGeometry(): BufferGeometry {
+  const geometry = new BufferGeometry()
+  geometry.setAttribute(
+    "position",
+    new BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0]), 3),
   )
   return geometry
 }

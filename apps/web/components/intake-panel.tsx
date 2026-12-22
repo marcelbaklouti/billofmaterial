@@ -125,7 +125,7 @@ export function IntakePanel({
     <div className="w-full max-w-[30rem]">
       <div
         className={cn(
-          "rounded-[3px] border-[1.5px] border-dashed border-ink/55 bg-sheet/85 p-5 transition-colors",
+          "rounded-[3px] border-[1.5px] border-dashed border-edge bg-sheet/85 p-5 transition-colors",
           dragging && "border-solid border-accent bg-accent/12",
         )}
       >
@@ -187,7 +187,7 @@ export function IntakePanel({
               spellCheck={false}
               value={pastedText}
               onChange={(event) => setPastedText(event.target.value)}
-              className="mt-1 block w-full resize-y rounded-[3px] border border-ink/45 bg-film/60 p-2 font-mono text-sm"
+              className="mt-1 block w-full resize-y rounded-[3px] border border-edge bg-film/60 p-2 font-mono text-sm"
             />
             <Button
               type="submit"
@@ -216,7 +216,7 @@ export function IntakePanel({
             spellCheck={false}
             aria-invalid={message ? true : undefined}
             aria-describedby={message ? errorId : undefined}
-            className="h-11 min-w-0 flex-1 rounded-[3px] border border-ink/45 bg-sheet px-3 placeholder:text-graphite/80"
+            className="h-11 min-w-0 flex-1 rounded-[3px] border border-edge bg-sheet px-3 placeholder:text-graphite/80"
           />
           <Button type="submit" variant="primary">
             Take it apart

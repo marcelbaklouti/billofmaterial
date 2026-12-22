@@ -75,7 +75,7 @@ export function LicenseOverview({
               {CATEGORY_NOTES[category]}
             </p>
           </div>
-          <ul className="border-t border-ink">
+          <ul className="border-t border-edge">
             {licenses.map(([expression, { parts }]) => (
               <li key={expression} className="border-b py-2.5">
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(3rem,1fr)_auto] sm:grid-cols-[14rem_minmax(0,1fr)_auto] items-center gap-4">

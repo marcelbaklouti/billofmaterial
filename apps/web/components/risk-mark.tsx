@@ -4,8 +4,8 @@ import { cn } from "@workspace/ui/lib/utils"
 import { riskStep, type HeatStep } from "@/lib/lenses"
 
 const STEP_COLORS: Record<HeatStep, string> = {
-  0: "bg-graphite/35",
-  1: "bg-[color-mix(in_oklab,var(--heat-low)_55%,var(--metal-light))]",
+  0: "bg-[#8b8e94]",
+  1: "bg-heat-low",
   2: "bg-heat-medium",
   3: "bg-heat-high",
   4: "bg-heat-critical",
@@ -30,7 +30,7 @@ export function HeatSwatch({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-block size-3 shrink-0 rotate-45 border border-ink/50",
+        "inline-block size-3 shrink-0 rotate-45 border border-rule",
         STEP_COLORS[step],
         className,
       )}

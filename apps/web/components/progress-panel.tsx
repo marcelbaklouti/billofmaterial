@@ -39,11 +39,23 @@ export function ProgressPanel({
               key={entry.stage}
               aria-current={isCurrent ? "step" : undefined}
               className={cn(
-                "flex items-baseline justify-between gap-4 border-b pb-2",
-                isCurrent ? "border-accent font-medium" : "border-rule",
+                "relative flex items-baseline justify-between gap-4 border-b pb-2",
+                isCurrent ? "border-edge font-medium" : "border-rule",
                 !isCurrent && !isDone && "text-graphite",
               )}
             >
+              {isCurrent && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-px left-0 h-0.5 bg-ink transition-[width] duration-200"
+                  style={{
+                    width:
+                      entry.stage === "inspecting" && progress.total > 0
+                        ? `${(progress.completed / progress.total) * 100}%`
+                        : "12%",
+                  }}
+                />
+              )}
               <span>{entry.label}</span>
               <span>
                 {isDone && "Done"}
