@@ -1,6 +1,6 @@
 {
   "framework": "nextjs",
-  "buildCommand": "cd ../../ && pnpm build",
+  "buildCommand": "cd ../../ && pnpm turbo build --filter=web",
   "devCommand": "pnpm run dev",
   "installCommand": "pnpm install",
   "regions": ["iad1"],
