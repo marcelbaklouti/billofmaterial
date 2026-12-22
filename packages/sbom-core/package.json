@@ -1,7 +1,7 @@
 {
   "name": "@billofmaterial/sbom-core",
-  "version": "0.3.0",
-  "type": "commonjs",
+  "version": "0.4.0",
+  "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
@@ -10,23 +10,32 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.js",
-      "import": "./dist/index.js"
+      "default": "./dist/index.js"
     }
   },
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
-    "typecheck": "tsc --noEmit"
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "cheerio": "^1.1.2",
-    "yaml": "^2.8.1"
+    "semver": "^7.8.6",
+    "spdx-exceptions": "^2.5.0",
+    "spdx-license-ids": "^3.0.24",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/semver": "^7.8.0",
+    "@workspace/eslint-config": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
-    "@types/node": "^20.19.9",
-    "typescript": "^5.9.2"
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   },
   "author": "Marcel Baklouti <marcel@baklouti.de>",
   "license": "MIT",
@@ -45,5 +54,10 @@
   ],
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "description": "Resolve, analyse and export a full Software Bill of Materials for Node.js projects",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "sideEffects": false
 }

@@ -1,0 +1,3 @@
+pnpm-lock.yaml
+packages/sbom-core/test/schemas
+apps/web/public

@@ -1,25 +1,21 @@
 {
   "name": "billofmaterial",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "bin": {
-    "@billofmaterial": "./packages/cli/dist/cli.js"
-  },
   "scripts": {
     "build": "turbo build",
     "dev": "turbo dev",
     "lint": "turbo lint",
+    "typecheck": "turbo typecheck",
+    "test": "turbo test",
     "format": "prettier --write \"**/*.{ts,tsx,md}\""
   },
   "devDependencies": {
-    "@workspace/eslint-config": "workspace:*",
-    "@workspace/typescript-config": "workspace:*",
-    "prettier": "^3.6.2",
-    "turbo": "^2.5.8",
-    "typescript": "5.9.2"
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17"
   },
-  "packageManager": "pnpm@10.4.1",
+  "packageManager": "pnpm@12.30.1",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   }
 }

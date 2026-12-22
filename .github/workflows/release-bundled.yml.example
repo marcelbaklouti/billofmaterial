@@ -22,23 +22,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v3
+      - name: Install pnpm, Node.js and dependencies
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e
         with:
-          version: 10.4.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "pnpm"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          runtime: node@24
+          cache: true
 
       - name: Build all packages
         run: pnpm build
@@ -73,15 +65,13 @@ jobs:
           npx esbuild src/cli.ts \
             --bundle \
             --platform=node \
-            --target=node20 \
+            --target=node22 \
             --format=esm \
             --outfile=dist/cli-bundled.js \
             --banner:js="#!/usr/bin/env node" \
             --external:commander \
             --external:ora \
-            --external:chalk \
-            --external:yaml \
-            --external:cheerio
+            --external:chalk
           
           # Replace the original cli.js with bundled version
           mv dist/cli-bundled.js dist/cli.js
@@ -104,7 +94,7 @@ jobs:
             require('fs').writeFileSync('package.json', JSON.stringify(pkg, null, 2));
           "
           
-          echo "✅ Bundled sbom-core into CLI"
+          echo "Bundled sbom-core into CLI"
           echo "Package contents:"
           ls -lah dist/
 
@@ -114,7 +104,7 @@ jobs:
         run: |
           echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
           npm publish --access public
-          echo "✅ Published billofmaterial CLI (bundled)"
+          echo "Published billofmaterial CLI (bundled)"
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 

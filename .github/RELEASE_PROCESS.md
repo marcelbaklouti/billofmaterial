@@ -1,6 +1,6 @@
 # Release Process Quick Reference
 
-## 🎯 One-Command Release
+## One-Command Release
 
 ```bash
 ./scripts/version.sh patch && git push origin main
@@ -10,7 +10,7 @@ That's it! GitHub Actions handles the rest.
 
 ---
 
-## 📋 Step-by-Step
+## Step-by-Step
 
 ### 1. Prepare Release
 
@@ -23,10 +23,10 @@ That's it! GitHub Actions handles the rest.
 
 The script will:
 
-- ✅ Bump both package versions
-- ✅ Update version in `cli.ts`
-- ✅ Commit changes
-- ⏸️ Wait for your push
+- Bump both package versions
+- Update the version shown in reports and the web app
+- Commit changes
+- Wait for your push
 
 ### 2. Trigger Release
 
@@ -38,9 +38,9 @@ git push origin main
 
 Go to **Actions** tab on GitHub and watch the workflow:
 
-- 🔨 Build packages
-- 📦 Publish to npm
-- 🏷️ Create GitHub release
+- Build packages
+- Publish to npm
+- Create GitHub release
 
 ### 4. Verify
 
@@ -48,13 +48,13 @@ After ~5 minutes:
 
 ```bash
 # Test the published CLI
-npx billofmaterial@latest generate
+npx @billofmaterial/cli@latest generate
 ```
 
 Check:
 
-- ✅ npm: https://www.npmjs.com/package/billofmaterial
-- ✅ GitHub: `https://github.com/YOUR_USERNAME/billofmaterial/releases`
+- npm: https://www.npmjs.com/package/@billofmaterial/cli
+- GitHub: `https://github.com/YOUR_USERNAME/billofmaterial/releases`
 
 ---
 
@@ -69,7 +69,7 @@ Check:
 
 ---
 
-## 🔧 Manual Workflow Trigger
+## Manual Workflow Trigger
 
 Don't want to push? Trigger manually:
 
@@ -80,16 +80,16 @@ Don't want to push? Trigger manually:
 
 ---
 
-## ⚙️ What Happens Automatically
+## What Happens Automatically
 
 ```
 Push to main
     ↓
 GitHub Actions Starts
     ↓
-Install pnpm + Node 20
+Install pnpm + Node 24
     ↓
-pnpm install + build
+pnpm install + build + test
     ↓
 Get version from CLI package.json
     ↓
@@ -103,16 +103,16 @@ Publish @billofmaterial/sbom-core
     ↓
 Wait 30s (npm propagation)
     ↓
-Publish billofmaterial CLI
+Publish @billofmaterial/cli
     ↓
 Create GitHub Release
     ↓
-✅ Done!
+Done!
 ```
 
 ---
 
-## 📦 Published Packages
+## Published Packages
 
 After successful release:
 
@@ -121,32 +121,31 @@ After successful release:
    - Used internally by CLI
    - Can be used programmatically
 
-2. **billofmaterial** - CLI tool
-   - Available via `npx billofmaterial@latest generate`
-   - Available via `pnpm dlx billofmaterial@latest generate`
-   - Available via `yarn dlx billofmaterial@latest generate`
+2. **@billofmaterial/cli** - CLI tool
+   - Available via `npx @billofmaterial/cli@latest generate`
+   - Available via `pnpm dlx @billofmaterial/cli@latest generate`
+   - Available via `yarn dlx @billofmaterial/cli@latest generate`
 
 ---
 
-## 🚫 What NOT to Do
+## What NOT to Do
 
-- ❌ Don't manually edit version numbers (use the script)
-- ❌ Don't publish manually to npm (let CI handle it)
-- ❌ Don't force push to main
-- ❌ Don't skip version bumps
-- ❌ Don't publish with uncommitted changes
+- Don't manually edit version numbers (use the script)
+- Don't publish manually to npm (let CI handle it)
+- Don't force push to main
+- Don't skip version bumps
+- Don't publish with uncommitted changes
 
 ---
 
-## 📚 More Info
+## More Info
 
-- Full guide: [PUBLISHING.md](../../PUBLISHING.md)
 - Workflow: [release.yml](../workflows/release.yml)
 - Version script: [scripts/version.sh](../../scripts/version.sh)
 
 ---
 
-## 🎓 First Time Setup
+## First Time Setup
 
 Before your first release:
 
@@ -156,7 +155,3 @@ Before your first release:
    - Name: `NPM_TOKEN`
    - Value: Your token
 4. Run first release: `./scripts/version.sh patch && git push`
-
----
-
-Need help? See [PUBLISHING.md](../../PUBLISHING.md) for detailed documentation.

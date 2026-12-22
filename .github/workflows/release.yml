@@ -18,27 +18,21 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v3
+      - name: Install pnpm, Node.js and dependencies
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e
         with:
-          version: 10.4.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "pnpm"
-          registry-url: "https://registry.npmjs.org"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          runtime: node@24
+          cache: true
 
       - name: Build all packages
         run: pnpm build
+
+      - name: Test all packages
+        run: pnpm test
 
       - name: Get CLI package version
         id: get_version
@@ -61,18 +55,16 @@ jobs:
       - name: Prepare packages for npm
         if: steps.check_tag.outputs.exists == 'false'
         run: |
-          # Replace workspace:* dependencies with actual versions
           cd packages/cli
           CORE_VERSION=$(node -p "require('../sbom-core/package.json').version")
 
-          # Update CLI package.json to reference the npm version of sbom-core
           node -e "
             const pkg = require('./package.json');
             pkg.dependencies['@billofmaterial/sbom-core'] = '^' + '$CORE_VERSION';
             require('fs').writeFileSync('package.json', JSON.stringify(pkg, null, 2));
           "
 
-          echo "✅ Updated CLI dependencies"
+          echo "Updated CLI dependencies"
           echo "CLI will depend on @billofmaterial/sbom-core@^$CORE_VERSION"
 
       - name: Publish @billofmaterial/sbom-core
@@ -81,7 +73,7 @@ jobs:
         run: |
           echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
           npm publish --access public
-          echo "✅ Published @billofmaterial/sbom-core"
+          echo "Published @billofmaterial/sbom-core"
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -97,7 +89,7 @@ jobs:
         run: |
           echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
           npm publish --access public
-          echo "✅ Published billofmaterial CLI"
+          echo "Published billofmaterial CLI"
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -124,31 +116,31 @@ jobs:
             --title "Release v${{ steps.get_version.outputs.version }}" \
             --notes "${{ steps.release_notes.outputs.notes }}" \
             --latest
-          echo "✅ Created GitHub release v${{ steps.get_version.outputs.version }}"
+          echo "Created GitHub release v${{ steps.get_version.outputs.version }}"
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Publish Summary
         if: steps.check_tag.outputs.exists == 'false'
         run: |
-          echo "## 🚀 Release v${{ steps.get_version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "## Release v${{ steps.get_version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 📦 Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "### Published Packages" >> $GITHUB_STEP_SUMMARY
           echo "- [@billofmaterial/sbom-core](https://www.npmjs.com/package/@billofmaterial/sbom-core) - Core library (dependency)" >> $GITHUB_STEP_SUMMARY
-          echo "- [billofmaterial](https://www.npmjs.com/package/billofmaterial) - **CLI tool** (main package)" >> $GITHUB_STEP_SUMMARY
+          echo "- [@billofmaterial/cli](https://www.npmjs.com/package/@billofmaterial/cli) - **CLI tool** (main package)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 🧪 Test the CLI" >> $GITHUB_STEP_SUMMARY
+          echo "### Test the CLI" >> $GITHUB_STEP_SUMMARY
           echo '```bash' >> $GITHUB_STEP_SUMMARY
-          echo "npx billofmaterial@latest generate" >> $GITHUB_STEP_SUMMARY
+          echo "npx @billofmaterial/cli@latest generate" >> $GITHUB_STEP_SUMMARY
           echo "# or" >> $GITHUB_STEP_SUMMARY
-          echo "pnpm dlx billofmaterial@latest generate" >> $GITHUB_STEP_SUMMARY
+          echo "pnpm dlx @billofmaterial/cli@latest generate" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Core is automatically installed as a dependency of the CLI" >> $GITHUB_STEP_SUMMARY
+          echo "Core is automatically installed as a dependency of the CLI" >> $GITHUB_STEP_SUMMARY
 
       - name: Skip release (tag exists)
         if: steps.check_tag.outputs.exists == 'true'
         run: |
-          echo "⏭️ Skipping release - version v${{ steps.get_version.outputs.version }} already published"
-          echo "## ⏭️ Release Skipped" >> $GITHUB_STEP_SUMMARY
+          echo "Skipping release - version v${{ steps.get_version.outputs.version }} already published"
+          echo "## Release Skipped" >> $GITHUB_STEP_SUMMARY
           echo "Version v${{ steps.get_version.outputs.version }} already exists" >> $GITHUB_STEP_SUMMARY

@@ -57,7 +57,3 @@ lerna-debug.log*
 
 # Original script (not needed for deployment)
 sbom.cjs
-
-# CLI package (not needed for web deployment)
-packages/cli/
-
