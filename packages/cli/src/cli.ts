@@ -1,199 +1,157 @@
 #!/usr/bin/env node
+import { createHash } from "node:crypto"
+import { mkdir, writeFile } from "node:fs/promises"
+import { dirname, resolve } from "node:path"
 
-import { readFileSync, writeFileSync, readdirSync, statSync } from 'fs';
-import { join, relative } from 'path';
-import { Command } from 'commander';
-import ora from 'ora';
-import chalk from 'chalk';
-import { generateSBOM } from '@billofmaterial/sbom-core';
+import {
+  generateSBOM,
+  meetsRiskLevel,
+  RISK_LEVELS,
+  toCSV,
+  toCycloneDX,
+  toMarkdown,
+  toSPDX,
+  TOOL_NAME,
+  TOOL_VERSION,
+  type AnalysisEvent,
+  type RiskLevel,
+} from "@billofmaterial/sbom-core"
+import chalk from "chalk"
+import { Command, InvalidArgumentError, Option } from "commander"
+import ora from "ora"
 
-const program = new Command();
+import { collectProjectFiles } from "./files.js"
+import { renderReport, worstLevel } from "./output.js"
 
-program
-  .name('billofmaterial')
-  .description('Generate comprehensive Software Bill of Materials (SBOM) for your projects')
-  .version('0.3.0');
+interface GenerateOptions {
+  path: string
+  output: string
+  json?: boolean
+  csv?: boolean
+  dev: boolean
+  bundleSize: boolean
+  failOn?: RiskLevel
+}
 
-program
-  .command('generate')
-  .description('Generate SBOM for the current project')
-  .option('-p, --path <path>', 'Path to project directory', process.cwd())
-  .option('-o, --output <file>', 'Output file path', 'SBOM.md')
-  .option('--json', 'Also output JSON format')
-  .option('--no-dev', 'Exclude dev dependencies')
-  .option('--no-bundle-size', 'Skip bundle size analysis')
-  .action(async (options) => {
-    const spinner = ora('Initializing SBOM generation...').start();
+const FAILURE_LEVELS = RISK_LEVELS.filter((level) => level !== "none")
+const EXIT_THRESHOLD_REACHED = 2
 
-    try {
-      const projectPath = options.path;
+function parseLevel(value: string): RiskLevel {
+  const level = FAILURE_LEVELS.find((candidate) => candidate === value)
+  if (!level) {
+    throw new InvalidArgumentError(`Use one of ${FAILURE_LEVELS.join(", ")}.`)
+  }
+  return level
+}
 
-      // Read package.json
-      spinner.text = 'Reading package.json...';
-      const packageJsonPath = join(projectPath, 'package.json');
-      const packageJsonContent = readFileSync(packageJsonPath, 'utf-8');
-      const packageJson = JSON.parse(packageJsonContent);
+function describeEvent(event: AnalysisEvent): string | null {
+  switch (event.type) {
+    case "stage":
+      return event.message
+    case "resolving":
+      return `Resolving versions, ${event.resolved} packages found`
+    case "component":
+      return `Inspecting packages ${event.completed}/${event.total}`
+    default:
+      return null
+  }
+}
 
-      // Collect all relevant files
-      const files: Array<{ path: string; content: string }> = [
-        { path: 'package.json', content: packageJsonContent },
-      ];
-
-      // Check for workspace configuration files
-      const workspaceFiles = [
-        'pnpm-workspace.yaml',
-        'pnpm-workspace.yml',
-        'lerna.json',
-      ];
-
-      for (const filename of workspaceFiles) {
-        const filePath = join(projectPath, filename);
-        try {
-          const content = readFileSync(filePath, 'utf-8');
-          files.push({ path: filename, content });
-          spinner.text = `Found ${filename}...`;
-        } catch {
-          // File doesn't exist, skip
-        }
-      }
-
-      // If workspaces are detected, find all package.json files
-      if (packageJson.workspaces || files.some(f => f.path.includes('workspace'))) {
-        spinner.text = 'Detecting monorepo structure...';
-        
-        // Scan for package.json files in workspace directories
-        const workspacePatterns = Array.isArray(packageJson.workspaces)
-          ? packageJson.workspaces
-          : packageJson.workspaces?.packages || [];
-
-        if (workspacePatterns.length > 0) {
-          for (const pattern of workspacePatterns) {
-            const basePath = pattern.replace('/*', '');
-            const searchPath = join(projectPath, basePath);
-            
-            try {
-              const dirs = readdirSync(searchPath);
-              for (const dir of dirs) {
-                const pkgPath = join(searchPath, dir, 'package.json');
-                try {
-                  const content = readFileSync(pkgPath, 'utf-8');
-                  const relativePath = relative(projectPath, pkgPath);
-                  files.push({ path: relativePath, content });
-                } catch {
-                  // No package.json in this directory
-                }
-              }
-            } catch {
-              // Directory doesn't exist
-            }
-          }
-        }
-      }
-
-      spinner.text = `Found ${files.length} file(s). Generating SBOM...`;
-
-      // Generate SBOM
-      const result = await generateSBOM(
-        {
-          packageJsonContent: packageJsonContent,
-          files,
-          config: {
-            includeDevDeps: options.dev !== false,
-            includeBundleSize: options.bundleSize !== false,
-          },
-        },
-        (message: string, current?: number, total?: number) => {
-          if (current && total) {
-            spinner.text = `${message} [${current}/${total}]`;
-          } else {
-            spinner.text = message;
-          }
-        }
-      );
-
-      spinner.succeed('SBOM generated successfully!');
-
-      // Write markdown file
-      const outputPath = join(projectPath, options.output);
-      writeFileSync(outputPath, result.markdown, 'utf-8');
-      console.log(chalk.green(`\nSBOM written to: ${outputPath}`));
-
-      // Write SPDX JSON
-      if (result.spdx) {
-        const spdxPath = outputPath.replace(/\.md$/, '-spdx.json');
-        writeFileSync(spdxPath, JSON.stringify(result.spdx, null, 2), 'utf-8');
-        console.log(chalk.green(`SPDX 2.3 written to: ${spdxPath}`));
-      }
-
-      // Write CycloneDX JSON
-      if (result.cyclonedx) {
-        const cdxPath = outputPath.replace(/\.md$/, '-cyclonedx.json');
-        writeFileSync(cdxPath, JSON.stringify(result.cyclonedx, null, 2), 'utf-8');
-        console.log(chalk.green(`CycloneDX 1.5 written to: ${cdxPath}`));
-      }
-
-      // Write full JSON if requested
-      if (options.json) {
-        const jsonPath = outputPath.replace(/\.md$/, '.json');
-        writeFileSync(jsonPath, JSON.stringify(result, null, 2), 'utf-8');
-        console.log(chalk.green(`JSON data written to: ${jsonPath}`));
-      }
-
-      // Display summary
-      console.log(chalk.cyan('\nSummary:'));
-      console.log(`   Total Dependencies: ${result.totalDependencies}`);
-      if (result.insights) {
-        console.log(`   Average Security Score: ${result.insights.metrics.averageSecurityScore}/100`);
-        console.log(`   High Risk Packages: ${result.insights.topRisks.length}`);
-        const totalMB = result.insights.totalBundleSize / 1024;
-        console.log(`   Total Bundle Size: ${totalMB >= 1 ? `${totalMB.toFixed(1)} MB` : `${result.insights.totalBundleSize} KB`}`);
-
-        if (result.insights.vulnerabilitySummary && result.insights.vulnerabilitySummary.total > 0) {
-          const vs = result.insights.vulnerabilitySummary;
-          console.log(chalk.red(`   Vulnerabilities: ${vs.total} total (${vs.critical} critical, ${vs.high} high)`));
-        } else {
-          console.log(chalk.green('   Vulnerabilities: None detected'));
-        }
-
-        if (result.insights.deprecatedPackages && result.insights.deprecatedPackages.length > 0) {
-          console.log(chalk.yellow(`   Deprecated Packages: ${result.insights.deprecatedPackages.length}`));
-        }
-
-        if (result.insights.topRisks.length > 0) {
-          console.log(chalk.yellow('\n   Top Security Risks:'));
-          result.insights.topRisks.slice(0, 3).forEach((risk: { name: string; score: number }) => {
-            console.log(chalk.yellow(`   - ${risk.name} (${risk.score}/100)`));
-          });
-        }
-      }
-
-      // Compliance summary
-      if (result.complianceReport) {
-        const cr = result.complianceReport;
-        const statusColor = cr.overallStatus === 'compliant' ? chalk.green : cr.overallStatus === 'partially_compliant' ? chalk.yellow : chalk.red;
-        console.log(statusColor(`\n   ISO 27001 Compliance: ${cr.overallStatus.toUpperCase()}`));
-        console.log(`   Controls: ${cr.summary.passed} passed, ${cr.summary.warnings} warnings, ${cr.summary.failed} failed`);
-      }
-
-      if (result.integrityHash) {
-        console.log(chalk.dim(`\n   SBOM Integrity: ${result.integrityHash}`));
-      }
-
-      console.log(chalk.dim('\nTip: Use --json flag to also generate a JSON file with detailed data\n'));
-    } catch (error) {
-      spinner.fail('Failed to generate SBOM');
-      console.error(chalk.red('\nError:'), error instanceof Error ? error.message : error);
-      process.exit(1);
+async function generate(options: GenerateOptions): Promise<void> {
+  const spinner = ora("Reading project files").start()
+  try {
+    if (!options.bundleSize) {
+      spinner.warn(
+        "--no-bundle-size no longer has an effect and can be removed.",
+      )
+      spinner.start()
     }
-  });
+    const projectPath = resolve(options.path)
+    const files = await collectProjectFiles(projectPath)
+    const report = await generateSBOM(files, {
+      includeDevelopment: options.dev,
+      maximumComponents: Number.POSITIVE_INFINITY,
+      onEvent: (event) => {
+        const text = describeEvent(event)
+        if (text) spinner.text = text
+      },
+    })
+    spinner.succeed(`Analysed ${report.summary.totalComponents} components`)
+    console.log(renderReport(report))
 
-program
-  .command('version')
-  .description('Display version information')
-  .action(() => {
-    console.log(chalk.cyan('billofmaterial v0.3.0'));
-    console.log(chalk.dim('Generate comprehensive SBOM for your projects'));
-  });
+    const outputPath = resolve(projectPath, options.output)
+    const basePath = outputPath.replace(/\.md$/, "")
+    const documents: Array<[string, string]> = [
+      [outputPath, toMarkdown(report)],
+      [
+        `${basePath}-cyclonedx.json`,
+        JSON.stringify(toCycloneDX(report), null, 2),
+      ],
+      [`${basePath}-spdx.json`, JSON.stringify(toSPDX(report), null, 2)],
+    ]
+    if (options.json) {
+      documents.push([`${basePath}.json`, JSON.stringify(report, null, 2)])
+    }
+    if (options.csv) documents.push([`${basePath}.csv`, toCSV(report)])
 
-program.parse();
+    await mkdir(dirname(outputPath), { recursive: true })
+    console.log(chalk.bold("\nWritten"))
+    for (const [path, content] of documents) {
+      await writeFile(path, content, "utf8")
+      const digest = createHash("sha256").update(content).digest("hex")
+      console.log(`  ${path}\n  ${chalk.dim(`sha256 ${digest}`)}`)
+    }
 
+    if (options.failOn) {
+      const vulnerabilitySource = report.sources.find(
+        (source) => source.name === "osv",
+      )
+      if (
+        vulnerabilitySource?.state === "partial" ||
+        vulnerabilitySource?.state === "unavailable"
+      ) {
+        throw new Error(
+          "The vulnerability check is incomplete, so --fail-on cannot pass. Run the command again.",
+        )
+      }
+      const worst = worstLevel(report)
+      if (meetsRiskLevel(worst, options.failOn)) {
+        console.error(
+          chalk.red(
+            `\nHighest risk is ${worst}, which reaches the --fail-on ${options.failOn} limit.`,
+          ),
+        )
+        process.exitCode = EXIT_THRESHOLD_REACHED
+      }
+    }
+  } catch (error) {
+    spinner.fail(error instanceof Error ? error.message : String(error))
+    process.exitCode = 1
+  }
+}
+
+await new Command()
+  .name(TOOL_NAME)
+  .description("Take a Node.js project apart and list every package inside it")
+  .version(TOOL_VERSION)
+  .addCommand(
+    new Command("generate")
+      .description("Write a Software Bill of Materials for a project")
+      .option("-p, --path <path>", "project directory", process.cwd())
+      .option(
+        "-o, --output <file>",
+        "Markdown file, other formats are written next to it",
+        "SBOM.md",
+      )
+      .option("--json", "also write the full report as JSON")
+      .option("--csv", "also write the parts list as CSV")
+      .option("--no-dev", "leave out development dependencies")
+      .option(
+        "--fail-on <level>",
+        `exit with code ${EXIT_THRESHOLD_REACHED} when a component reaches this risk (${FAILURE_LEVELS.join(", ")})`,
+        parseLevel,
+      )
+      .addOption(new Option("--no-bundle-size").hideHelp())
+      .action(generate),
+  )
+  .parseAsync()

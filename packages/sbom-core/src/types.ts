@@ -1,413 +1,304 @@
-export interface SBOMConfig {
-  includeDevDeps?: boolean;
-  includeBundleSize?: boolean;
-  securityScoreThreshold?: number;
-  maxConcurrentRequests?: number;
-  retryAttempts?: number;
-  retryDelay?: number;
-  includeAudit?: boolean;
-  includeOutdated?: boolean;
-  includeDependencyTree?: boolean;
-  includeVulnerabilities?: boolean;
-  includeTransitiveDeps?: boolean;
-  exportCsv?: boolean;
-  exportJson?: boolean;
-  cacheEnabled?: boolean;
-  cacheDuration?: number;
+export type PackageManager = "npm" | "pnpm" | "yarn" | "bun"
+
+export type DependencyScope = "production" | "development"
+
+export type DependencyKind =
+  "dependencies" | "devDependencies" | "optionalDependencies"
+
+export type PackageOrigin = "npm" | "private-registry" | "git" | "local" | "url"
+
+export interface SourceFile {
+  path: string
+  content: string
 }
 
-export interface PackageJson {
-  name?: string;
-  version?: string;
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-  workspaces?: string[] | { packages?: string[] };
-  [key: string]: any;
+export interface PackageManifest {
+  name?: string
+  version?: string
+  description?: string
+  license?: string
+  private?: boolean
+  homepage?: string
+  packageManager?: string
+  repository?: string | { url?: string }
+  dependencies?: Record<string, string>
+  devDependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>
+  workspaces?: string[] | { packages?: string[] }
 }
 
-export interface DependencyInfo {
-  name: string;
-  version: string;
-  description: string;
-  license: string;
-  licenseProblematic: boolean;
-  homepage: string;
-  securityScore: string | number;
-  maintenanceScore: number;
-  popularityScore: number;
-  daysSinceUpdate: number;
-  lastPublishDate: string;
-  weeklyDownloads: number;
-  minifiedSize: number;
-  gzipSize: number;
-  hasVulnerabilities: boolean;
-  dependencyCount: number;
-  peerDependencies: Record<string, string>;
-  risk?: RiskAssessment;
-  // P0: Cryptographic hashes (CISA 2025 mandatory)
-  integrity?: string;         // SHA-512 integrity hash from npm
-  shasum?: string;            // SHA-1 hash from npm
-  // P0: Supplier/Producer (CISA 2025 mandatory)
-  supplier?: SupplierInfo;
-  // P1: Vulnerability data (ISO 27001 A.8.28)
-  vulnerabilities?: VulnerabilityInfo[];
-  // P1: Deprecated/EOL status
-  deprecated?: string | false;
-  // P2: Transitive dependencies
-  transitiveDependencies?: string[];
+export interface DirectDependency {
+  name: string
+  range: string
+  kind: DependencyKind
+  packageId: string | null
 }
 
-export interface SupplierInfo {
-  name: string;
-  email?: string;
-  url?: string;
+export interface Workspace {
+  name: string
+  version: string | null
+  path: string
+  dependencies: DirectDependency[]
 }
 
-export interface VulnerabilityInfo {
-  id: string;               // e.g. "GHSA-xxxx" or "CVE-xxxx"
-  aliases?: string[];        // e.g. ["CVE-2021-xxxx"]
-  summary: string;
-  severity: VulnSeverity;
-  cvssScore?: number;
-  cweIds?: string[];
-  fixedIn?: string;          // version where fixed
-  url?: string;
-  // P2: VEX status
-  vexStatus?: VEXStatus;
-  vexJustification?: string;
+export interface GraphPackage {
+  id: string
+  name: string
+  version: string
+  origin: PackageOrigin
+  integrity: string | null
+  hasInstallScript: boolean
+  dependencies: string[]
 }
 
-export type VulnSeverity = 'NONE' | 'LOW' | 'MODERATE' | 'HIGH' | 'CRITICAL' | 'UNKNOWN';
+export interface ProjectGraph {
+  name: string
+  version: string | null
+  license: string | null
+  packageManager: PackageManager
+  resolution: "lockfile" | "registry" | "pending"
+  lockfileName: string | null
+  workspaces: Workspace[]
+  packages: GraphPackage[]
+  overrides: Record<string, string>
+  unresolved: KnownUnknown[]
+}
 
-export type VEXStatus = 'not_affected' | 'affected' | 'fixed' | 'under_investigation';
+export interface KnownUnknown {
+  name: string
+  version: string
+  reason: string
+  category: "private" | "not-found" | "unsupported" | "source-unavailable"
+}
+
+export type Severity = "critical" | "high" | "moderate" | "low" | "unknown"
+
+export interface Vulnerability {
+  id: string
+  aliases: string[]
+  summary: string
+  severity: Severity
+  cvssScore: number | null
+  cvssVector: string | null
+  cweIds: string[]
+  fixedIn: string | null
+  url: string
+  publishedAt: string | null
+  exploitProbability: number | null
+  knownExploited: boolean
+  malicious: boolean
+}
+
+export type RiskLevel = "none" | "low" | "medium" | "high" | "critical"
+
+export type RiskFactorKind =
+  | "malware"
+  | "vulnerability"
+  | "exploited"
+  | "exploit-likelihood"
+  | "deprecated"
+  | "stale"
+  | "fresh-release"
+  | "install-script"
+  | "license"
+  | "low-adoption"
+  | "scorecard"
+  | "outdated"
+
+export interface RiskFactor {
+  kind: RiskFactorKind
+  label: string
+  points: number
+}
 
 export interface RiskAssessment {
-  score: number;
-  riskLevel: 'Low' | 'Medium' | 'High';
-  factors: string[];
+  score: number
+  level: RiskLevel
+  factors: RiskFactor[]
 }
 
-export interface PackageData {
-  packageName?: string;
-  packagePath?: string;
-  dependencies: DependencyInfo[];
-  devDependencies: DependencyInfo[];
+export type LicenseCategory =
+  | "permissive"
+  | "weak-copyleft"
+  | "strong-copyleft"
+  | "network-copyleft"
+  | "restricted"
+  | "unknown"
+
+export interface LicenseInfo {
+  expression: string | null
+  category: LicenseCategory
 }
 
-// P0: Known Unknowns tracking (CISA 2025 mandatory)
-export interface KnownUnknown {
-  name: string;
-  version: string;
-  reason: string;
-  category: 'unknown' | 'redacted' | 'not_applicable' | 'fetch_failed';
+export interface Supplier {
+  name: string
+  url: string | null
 }
 
-// P0: SBOM Coverage declaration (CISA 2025 mandatory)
-export interface SBOMCoverage {
-  depth: 'top-level' | 'transitive' | 'full';
-  coverageNote?: string;
-  analysisTimestamp: string;
-  toolName: string;
-  toolVersion: string;
+export interface Component {
+  itemNumber: number
+  id: string
+  name: string
+  version: string
+  origin: PackageOrigin
+  scope: DependencyScope
+  direct: boolean
+  depth: number
+  dependencies: string[]
+  dependents: string[]
+  workspaces: string[]
+  description: string | null
+  license: LicenseInfo
+  homepage: string | null
+  repository: string | null
+  supplier: Supplier | null
+  integrity: string | null
+  shasum: string | null
+  installSize: number | null
+  publishedAt: string | null
+  latestVersion: string | null
+  latestPublishedAt: string | null
+  weeklyDownloads: number | null
+  scorecard: number | null
+  deprecated: string | null
+  hasInstallScript: boolean
+  hasProvenance: boolean
+  vulnerabilities: Vulnerability[]
+  risk: RiskAssessment
+  metadataAvailable: boolean
 }
 
-export interface SBOMResult {
-  isMonorepo: boolean;
-  packages: PackageData[];
-  totalDependencies: number;
-  markdown: string;
-  generatedAt: string;
-  insights?: SBOMInsights;
-  auditData?: AuditData;
-  outdatedPackages?: Record<string, OutdatedPackage>;
-  dependencyTree?: DependencyTree;
-  csv?: string;
-  json?: string;
-  spdx?: SPDXDocument;
-  cyclonedx?: CycloneDXDocument;
-  // P0: Coverage declaration
-  coverage?: SBOMCoverage;
-  // P0: Known unknowns
-  knownUnknowns?: KnownUnknown[];
-  // P2: SBOM integrity
-  integrityHash?: string;
-  // P3: ISO 27001 compliance
-  complianceReport?: ComplianceReport;
+export type VersionChange = "patch" | "minor" | "major" | "none"
+
+export type RemediationAction =
+  | "upgrade"
+  | "covered"
+  | "refresh"
+  | "override"
+  | "replace"
+  | "remove"
+  | "monitor"
+
+export interface RemediationTarget {
+  workspaceName: string
+  workspacePath: string
+  kind: DependencyKind
+  range: string
 }
 
-export interface AuditData {
-  advisories: Record<string, Advisory>;
-  metadata: {
-    vulnerabilities: {
-      info: number;
-      low: number;
-      moderate: number;
-      high: number;
-      critical: number;
-      total: number;
-    };
-  };
+export interface RemediationStep {
+  componentId: string
+  name: string
+  fromVersion: string
+  toVersion: string | null
+  action: RemediationAction
+  change: VersionChange
+  level: RiskLevel
+  reason: string
+  resolves: string[]
+  unresolved: string[]
+  verified: boolean
+  introducedBy: string[][]
+  covers: string[]
+  coveredBy: string[]
+  targets: RemediationTarget[]
 }
 
-export interface Advisory {
-  id: number;
-  title: string;
-  module_name: string;
-  vulnerable_versions: string;
-  patched_versions: string;
-  severity: 'info' | 'low' | 'moderate' | 'high' | 'critical';
-  overview: string;
-  recommendation: string;
-  url: string;
-  cwe?: string[];
+export interface RemediationPlan {
+  steps: RemediationStep[]
+  commands: string[]
+  overrides: {
+    file: string
+    snippet: string
+    command: string
+    note: string | null
+  } | null
 }
 
-export interface OutdatedPackage {
-  current: string;
-  wanted: string;
-  latest: string;
-  location: string;
+export type SourceName =
+  "osv" | "npm" | "depsdev" | "downloads" | "epss" | "kev"
+
+export type SourceState = "complete" | "partial" | "unavailable" | "skipped"
+
+export interface SourceStatus {
+  name: SourceName
+  state: SourceState
+  requested: number
+  failed: number
 }
 
-export interface DependencyTree {
-  totalDependencies: number;
-  uniqueDependencies: Set<string>;
-  maxDepth: number;
-  circularDependencies: string[][];
+export interface EvidenceCheck {
+  id: string
+  title: string
+  references: string[]
+  status: "pass" | "attention" | "fail"
+  findings: string[]
 }
 
-export interface SBOMInsights {
-  topRisks: Array<{
-    name: string;
-    score: number;
-    factors: string[];
-  }>;
-  heaviestDependencies: Array<{
-    name: string;
-    size: number;
-    gzipSize: number;
-  }>;
-  quickWins: Array<{
-    name: string;
-    current: string;
-    latest: string;
-    securityScore: string | number;
-  }>;
-  totalBundleSize: number;
-  licenseIssues: Array<{
-    name: string;
-    license: string;
-  }>;
-  abandonedPackages: Array<{
-    name: string;
-    lastUpdate: string;
-    daysSince: number;
-  }>;
-  deprecatedPackages: Array<{
-    name: string;
-    version: string;
-    reason: string;
-  }>;
-  vulnerabilitySummary: {
-    total: number;
-    critical: number;
-    high: number;
-    moderate: number;
-    low: number;
-    packagesAffected: number;
-  };
-  metrics: {
-    totalDependencies: number;
-    productionDependencies: number;
-    devDependencies: number;
-    averageSecurityScore: number;
-    vulnerabilities?: {
-      info: number;
-      low: number;
-      moderate: number;
-      high: number;
-      critical: number;
-      total: number;
-    };
-  };
+export interface ReportSummary {
+  totalComponents: number
+  directComponents: number
+  transitiveComponents: number
+  productionComponents: number
+  developmentComponents: number
+  maximumDepth: number
+  installSize: number
+  installSizeCoverage: number
+  riskLevels: Record<RiskLevel, number>
+  vulnerabilities: Record<Severity, number> & {
+    total: number
+    componentsAffected: number
+  }
+  licenseCategories: Record<LicenseCategory, number>
+  deprecated: number
+  outdatedDirect: number
+  installScripts: number
 }
 
-export interface GeneratorOptions {
-  packageJsonContent?: string | PackageJson;
-  packageJsonPath?: string;
-  files?: Array<{ path: string; content: string }>;
-  config?: SBOMConfig;
+export interface SBOMReport {
+  schemaVersion: 1
+  serialNumber: string
+  toolVersion: string
+  generatedAt: string
+  project: {
+    name: string
+    version: string | null
+    license: string | null
+    packageManager: PackageManager
+    resolution: "lockfile" | "registry"
+    lockfileName: string | null
+  }
+  workspaces: Workspace[]
+  components: Component[]
+  summary: ReportSummary
+  remediation: RemediationPlan
+  evidence: EvidenceCheck[]
+  knownUnknowns: KnownUnknown[]
+  sources: SourceStatus[]
 }
 
-// SPDX 2.3 Types (ISO/IEC 5962:2021)
-export interface SPDXDocument {
-  spdxVersion: string;
-  dataLicense: string;
-  SPDXID: string;
-  name: string;
-  documentNamespace: string;
-  creationInfo: SPDXCreationInfo;
-  packages: SPDXPackage[];
-  relationships: SPDXRelationship[];
-}
+export type AnalysisStage =
+  "resolving" | "vulnerabilities" | "inspecting" | "remediation"
 
-export interface SPDXCreationInfo {
-  created: string;
-  creators: string[];
-  licenseListVersion?: string;
-}
+export type AnalysisEvent =
+  | { type: "stage"; stage: AnalysisStage; message: string }
+  | { type: "resolving"; resolved: number; queued: number }
+  | { type: "graph"; graph: ProjectGraph }
+  | {
+      type: "component"
+      id: string
+      level: RiskLevel
+      completed: number
+      total: number
+    }
+  | { type: "complete"; report: SBOMReport }
 
-export interface SPDXPackage {
-  SPDXID: string;
-  name: string;
-  versionInfo: string;
-  downloadLocation: string;
-  filesAnalyzed: boolean;
-  supplier?: string;
-  homepage?: string;
-  licenseConcluded: string;
-  licenseDeclared: string;
-  copyrightText: string;
-  description?: string;
-  externalRefs?: SPDXExternalRef[];
-  checksums?: SPDXChecksum[];
-}
-
-export interface SPDXExternalRef {
-  referenceCategory: string;
-  referenceType: string;
-  referenceLocator: string;
-}
-
-export interface SPDXChecksum {
-  algorithm: string;
-  checksumValue: string;
-}
-
-export interface SPDXRelationship {
-  spdxElementId: string;
-  relationshipType: string;
-  relatedSpdxElement: string;
-}
-
-// CycloneDX 1.5 Types (ECMA-424)
-export interface CycloneDXDocument {
-  bomFormat: 'CycloneDX';
-  specVersion: '1.5';
-  serialNumber: string;
-  version: number;
-  metadata: CycloneDXMetadata;
-  components: CycloneDXComponent[];
-  dependencies: CycloneDXDependency[];
-  vulnerabilities?: CycloneDXVulnerability[];
-}
-
-export interface CycloneDXMetadata {
-  timestamp: string;
-  tools: Array<{
-    vendor: string;
-    name: string;
-    version: string;
-  }>;
-  component?: {
-    type: string;
-    name: string;
-    version: string;
-    'bom-ref': string;
-  };
-  lifecycles?: Array<{
-    phase: string;
-  }>;
-}
-
-export interface CycloneDXComponent {
-  type: 'library' | 'framework' | 'application';
-  name: string;
-  version: string;
-  'bom-ref': string;
-  purl?: string;
-  description?: string;
-  licenses?: Array<{
-    license: {
-      id?: string;
-      name?: string;
-    };
-  }>;
-  hashes?: Array<{
-    alg: string;
-    content: string;
-  }>;
-  supplier?: {
-    name: string;
-    url?: string[];
-  };
-  externalReferences?: Array<{
-    type: string;
-    url: string;
-  }>;
-  properties?: Array<{
-    name: string;
-    value: string;
-  }>;
-}
-
-export interface CycloneDXDependency {
-  ref: string;
-  dependsOn?: string[];
-}
-
-export interface CycloneDXVulnerability {
-  'bom-ref'?: string;
-  id: string;
-  source?: {
-    name: string;
-    url?: string;
-  };
-  ratings?: Array<{
-    score?: number;
-    severity?: string;
-    method?: string;
-    vector?: string;
-  }>;
-  cwes?: number[];
-  description?: string;
-  recommendation?: string;
-  advisories?: Array<{
-    url: string;
-  }>;
-  affects?: Array<{
-    ref: string;
-    versions?: Array<{
-      version: string;
-      status: string;
-    }>;
-  }>;
-  analysis?: {
-    state: VEXStatus;
-    justification?: string;
-    detail?: string;
-  };
-}
-
-// P3: ISO 27001 Compliance Report
-export interface ComplianceReport {
-  standard: string;
-  generatedAt: string;
-  overallStatus: 'compliant' | 'partially_compliant' | 'non_compliant';
-  controls: ComplianceControl[];
-  summary: {
-    totalControls: number;
-    passed: number;
-    warnings: number;
-    failed: number;
-  };
-}
-
-export interface ComplianceControl {
-  id: string;
-  name: string;
-  status: 'pass' | 'warning' | 'fail';
-  description: string;
-  findings: string[];
-  recommendation?: string;
+export interface AnalysisOptions {
+  includeDevelopment?: boolean
+  concurrency?: number
+  maximumComponents?: number
+  signal?: AbortSignal
+  onEvent?: (event: AnalysisEvent) => void
 }

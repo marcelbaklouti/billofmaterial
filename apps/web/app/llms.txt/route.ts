@@ -1,51 +1,28 @@
-import { NextResponse } from 'next/server'
+import { TOOL_VERSION } from "@billofmaterial/sbom-core"
 
-export async function GET() {
-  const llmsTxt = `# LLMs.txt - AI/LLM Crawler Instructions
+const CONTENT = `# Bill of Material
 
-# This file provides instructions for AI language models and crawlers
-# about how to interact with this website responsibly.
+> Free SBOM generator for Node.js projects. Reads a lockfile, lists every package, finds vulnerabilities and license problems, and works out the exact commands that fix them.
 
-# WEBSITE INFORMATION
-Name: Bill of Material - SBOM Generator
-Description: Free online tool for generating Software Bill of Materials (SBOM) with security analysis and dependency management
-URL: https://billofmaterial.dev
-Purpose: Developer tool for software security and compliance
+Version ${TOOL_VERSION}. Reads package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock and bun.lock. Exports CycloneDX 1.6, SPDX 2.3, CSV, Markdown and JSON.
 
-# CRAWLING POLICY
-- This website is designed for developers and security professionals
-- Content is technical and educational in nature
-- Please respect rate limits and don't overload the server
-- API endpoints are for legitimate use only
+## Use it
 
-# CONTENT GUIDELINES
-- Focus on technical documentation and tool functionality
-- Avoid crawling user-generated content or private data
-- Respect the terms of service and privacy policy
-- Do not attempt to reverse engineer or exploit the application
+- [Web app](https://billofmaterial.dev): drop in a lockfile or open a public GitHub repository with https://billofmaterial.dev/?repo=owner/name
+- [Command line tool](https://www.npmjs.com/package/@billofmaterial/cli): npx @billofmaterial/cli generate
+- [Library](https://www.npmjs.com/package/@billofmaterial/sbom-core): @billofmaterial/sbom-core
+- [Source code](https://github.com/marcelbaklouti/billofmaterial)
 
-# RATE LIMITING
-- Maximum 1 request per second per IP
-- Respect robots.txt directives
-- Use appropriate User-Agent headers
-- Implement exponential backoff on errors
+## Contact
 
-# CONTACT
-For questions about AI crawling or usage:
-- Email: marcel+billofmaterial@baklouti.de
-- Website: https://baklouti.de/contact/
-
-# LAST UPDATED
-${new Date().toISOString().split('T')[0]}
-
-# VERSION
-1.0
+- marcel+billofmaterial@baklouti.de
+- https://baklouti.de/contact/
 `
 
-  return new NextResponse(llmsTxt, {
-    headers: {
-      'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'public, max-age=86400', // 24 hours
-    },
+export const dynamic = "force-static"
+
+export function GET(): Response {
+  return new Response(CONTENT, {
+    headers: { "content-type": "text/plain; charset=utf-8" },
   })
 }

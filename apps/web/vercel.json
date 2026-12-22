@@ -5,7 +5,7 @@
   "installCommand": "pnpm install",
   "regions": ["iad1"],
   "functions": {
-    "app/api/generate/route.ts": {
+    "app/api/analyze/route.ts": {
       "maxDuration": 300
     }
   }

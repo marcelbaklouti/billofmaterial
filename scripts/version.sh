@@ -69,11 +69,15 @@ CLI_VERSION=$(npm version $VERSION_TYPE --no-git-tag-version)
 print_success "billofmaterial: $CLI_VERSION"
 cd ../..
 
-# Update CLI version in cli.ts
-print_info "Updating version in CLI source code..."
-sed -i.bak "s/\.version('.*')/\.version('${CLI_VERSION#v}')/" packages/cli/src/cli.ts
-rm packages/cli/src/cli.ts.bak
-print_success "Updated cli.ts"
+# Keep the version in the reports, the web app and the workspace root in step
+print_info "Updating version in source code..."
+sed -i.bak "s/TOOL_VERSION = \".*\"/TOOL_VERSION = \"${CORE_VERSION#v}\"/" packages/sbom-core/src/version.ts
+rm packages/sbom-core/src/version.ts.bak
+for package_file in package.json apps/web/package.json; do
+    sed -i.bak "s/^  \"version\": \".*\"/  \"version\": \"${CORE_VERSION#v}\"/" "$package_file"
+    rm "$package_file.bak"
+done
+print_success "Updated version.ts and package.json files"
 
 echo ""
 print_info "Summary:"
@@ -85,7 +89,7 @@ echo ""
 read -p "Commit these changes? (y/n) " -n 1 -r
 echo ""
 if [[ $REPLY =~ ^[Yy]$ ]]; then
-    git add packages/sbom-core/package.json packages/cli/package.json packages/cli/src/cli.ts
+    git add package.json apps/web/package.json packages/sbom-core/package.json packages/cli/package.json packages/sbom-core/src/version.ts
     git commit -m "chore: bump version to $CLI_VERSION"
     print_success "Changes committed"
     
